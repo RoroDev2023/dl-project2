@@ -1,0 +1,6 @@
+__pycache__/
+runs/eval/
+runs/*/checkpoint-*/
+runs/*/completions/
+*.pyc
+.ipynb_checkpoints/

@@ -1,0 +1,13 @@
+# Versions this code was written and smoke-tested against (Dec 2026).
+# On Colab keep the preinstalled torch; just install the rest.
+transformers==5.26.0
+peft==0.22.0
+trl==1.19.0
+datasets==5.2.0
+accelerate==1.16.0
+safetensors>=0.8.0
+matplotlib>=3.9
+# optional, big speedup for prompt search / pass-rate sampling / GRPO rollouts.
+# vLLM pins its own torch+transformers; if it conflicts, install it in a separate env
+# and keep the HF backend for the final reported numbers.
+# vllm
