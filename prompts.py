@@ -9,6 +9,13 @@ Variants (pick with --prompt):
   rules   : system rules for a step-by-step format, zero-shot
   fewshot : rules + 6 exemplars (one per question type), every step split up
   lite    : rules + 6 exemplars, only multiplications split up (shorter traces)
+  split   : 6 exemplars, everything one line EXCEPT 2-digit x 2-digit, which is split
+            into tens/ones products the model already does well (2-digit x 1-digit)
+  split3  : same format, only 3 exemplars (less to imitate)
+
+Finding (frozen model, val): fewshot 53%, lite 83% but a*b-c ~0% - the 0.5B copies the
+shape of inner splits (84*7 = 560+28, 69+90 = 159) with wrong digits. So split/split3
+split ONLY the 2d x 2d product and keep every other step a single line.
 """
 from __future__ import annotations
 
@@ -57,8 +64,29 @@ FEWSHOT_LITE = [
      "6840 + 152 = 6992\n6992 - 36 = 6956\nFINAL: 6956"),
 ]
 
-PROMPTS = ("starter", "rules", "fewshot", "lite")
-EXEMPLAR_IDS = {i for i, _, _ in FEWSHOT_FULL} | {i for i, _, _ in FEWSHOT_LITE}
+# 2-digit x 2-digit split only; every other step is one line
+SPLIT_SYSTEM = """You solve integer arithmetic exactly.
+Rules:
+- Parentheses first, then multiplication, then addition and subtraction.
+- One short calculation per line. No words.
+- Two-digit times two-digit: split the second number into tens and ones, e.g.
+  76 * 92 = 76 * 90 + 76 * 2, then compute each part and add.
+- The last line must be: FINAL: <integer>"""
+
+FEWSHOT_SPLIT = [
+    ("train_0003", "69 + 92", "69 + 92 = 161\nFINAL: 161"),
+    ("train_0045", "55 - 38", "55 - 38 = 17\nFINAL: 17"),
+    ("train_0032", "84 * 7", "84 * 7 = 588\nFINAL: 588"),
+    ("train_0014", "13 + 7 * 8", "7 * 8 = 56\n13 + 56 = 69\nFINAL: 69"),
+    ("train_0019", "(36 - 17) * 4", "36 - 17 = 19\n19 * 4 = 76\nFINAL: 76"),
+    ("train_0005", "76 * 92 - 36",
+     "76 * 92 = 76 * 90 + 76 * 2\n76 * 90 = 6840\n76 * 2 = 152\n"
+     "6840 + 152 = 6992\n6992 - 36 = 6956\nFINAL: 6956"),
+]
+FEWSHOT_SPLIT3 = [FEWSHOT_SPLIT[1], FEWSHOT_SPLIT[3], FEWSHOT_SPLIT[5]]
+
+PROMPTS = ("starter", "rules", "fewshot", "lite", "split", "split3")
+EXEMPLAR_IDS = {i for shots in (FEWSHOT_FULL, FEWSHOT_LITE, FEWSHOT_SPLIT) for i, _, _ in shots}
 
 
 def build_messages(expr: str, prompt: str) -> list[dict]:
@@ -67,9 +95,11 @@ def build_messages(expr: str, prompt: str) -> list[dict]:
     if prompt == "starter":
         return [{"role": "system", "content": STARTER_SYSTEM},
                 {"role": "user", "content": STARTER_USER.format(expr=expr)}]
-    msgs = [{"role": "system", "content": RULES_SYSTEM}]
-    if prompt in ("fewshot", "lite"):
-        shots = FEWSHOT_FULL if prompt == "fewshot" else FEWSHOT_LITE
+    split = prompt in ("split", "split3")
+    msgs = [{"role": "system", "content": SPLIT_SYSTEM if split else RULES_SYSTEM}]
+    if prompt in ("fewshot", "lite", "split", "split3"):
+        shots = {"fewshot": FEWSHOT_FULL, "lite": FEWSHOT_LITE,
+                 "split": FEWSHOT_SPLIT, "split3": FEWSHOT_SPLIT3}[prompt]
         for _, q, a in shots:
             msgs.append({"role": "user", "content": USER_TMPL.format(expr=q)})
             msgs.append({"role": "assistant", "content": a})

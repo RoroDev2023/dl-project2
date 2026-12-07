@@ -11,12 +11,12 @@ import re
 
 from common import (LORA_PRESETS, PARAM_CAP, build_lora_config, build_reward_funcs, load_split,
                     parse_final, reward_correct, reward_format, make_length_penalty)
-from prompts import FEWSHOT_FULL, FEWSHOT_LITE, PROMPTS, build_messages
+from prompts import FEWSHOT_FULL, FEWSHOT_LITE, FEWSHOT_SPLIT, PROMPTS, build_messages
 
 
 def check_exemplars():
     train = {r["id"]: r for r in load_split("train")}
-    for shots in (FEWSHOT_FULL, FEWSHOT_LITE):
+    for shots in (FEWSHOT_FULL, FEWSHOT_LITE, FEWSHOT_SPLIT):
         for rid, expr, trace in shots:
             assert rid in train and train[rid]["expression"] == expr, (rid, expr)
             assert parse_final(trace) == train[rid]["answer"], (rid, trace)
