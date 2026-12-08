@@ -32,13 +32,18 @@ def main():
     for d in sorted(glob.glob(f"{root}/*/")):
         n = os.path.basename(d.rstrip("/"))
         rows[n] = (f"{d}val/summary.json", f"{d}train/summary.json")
-    print(f"{'candidate':<30}{'VAL':>8}{'val wrong':>11}{'a*b-c':>7}{'TRAIN':>8}{'train wrong':>13}")
+    for run in sorted(glob.glob("runs/t2_*")):                      # tier-2 training runs
+        for v in sorted(glob.glob(f"{run}/eval/checkpoint-*/summary.json"),
+                        key=lambda p: int(p.split("-")[-1].split("/")[0])):
+            ck = v.split("/")[-2]
+            rows[f"{os.path.basename(run)}/{ck}"] = (v, f"{run}/eval_train/{ck}/summary.json")
+    print(f"{'candidate':<34}{'VAL':>8}{'val wrong':>11}{'a*b-c':>7}{'TRAIN':>8}{'train wrong':>13}")
     for n, (pv, pt) in rows.items():
         v, t = load(pv), load(pt)
         if not v:
             continue
         tv = f"{t['overall']:>8.4f}{t['n_wrong']:>13}" if t else f"{'-':>8}{'-':>13}"
-        print(f"{n:<30}{v['overall']:>8.4f}{v['n_wrong']:>11}{v['by_template'].get('N * N - N', 0):>7.3f}{tv}")
+        print(f"{n:<34}{v['overall']:>8.4f}{v['n_wrong']:>11}{v['by_template'].get('N * N - N', 0):>7.3f}{tv}")
 
 
 if __name__ == "__main__":
