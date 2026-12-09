@@ -13,6 +13,7 @@ Variants (pick with --prompt):
             into tens/ones products the model already does well (2-digit x 1-digit)
   split3  : same format, only 3 exemplars (less to imitate)
   split3x : split3, plus an explicit 2d x 1d line before each "times tens" product
+  split3s : split3, but the final subtraction is split into tens then ones
 
 Finding (frozen model, val): fewshot 53%, lite 83% but a*b-c ~0% - the 0.5B copies the
 shape of inner splits (84*7 = 560+28, 69+90 = 159) with wrong digits. So split/split3
@@ -93,7 +94,14 @@ FEWSHOT_SPLIT3X = [FEWSHOT_SPLIT[1], FEWSHOT_SPLIT[3],
      "76 * 92 = 76 * 90 + 76 * 2\n76 * 9 = 684\n76 * 90 = 6840\n76 * 2 = 152\n"
      "6840 + 152 = 6992\n6992 - 36 = 6956\nFINAL: 6956")]
 
-PROMPTS = ("starter", "rules", "fewshot", "lite", "split", "split3", "split3x")
+# split3s: like split3, but the FINAL subtraction (4-digit minus 2-digit) is split into tens then ones.
+# A-400's remaining errors were mostly that step, usually off by exactly 100 (2236 - 32 = 2104).
+FEWSHOT_SPLIT3S = [FEWSHOT_SPLIT[1], FEWSHOT_SPLIT[3],
+    ("train_0005", "76 * 92 - 36",
+     "76 * 92 = 76 * 90 + 76 * 2\n76 * 90 = 6840\n76 * 2 = 152\n"
+     "6840 + 152 = 6992\n6992 - 30 = 6962\n6962 - 6 = 6956\nFINAL: 6956")]
+
+PROMPTS = ("starter", "rules", "fewshot", "lite", "split", "split3", "split3x", "split3s")
 EXEMPLAR_IDS = {i for shots in (FEWSHOT_FULL, FEWSHOT_LITE, FEWSHOT_SPLIT) for i, _, _ in shots}
 
 
@@ -103,11 +111,11 @@ def build_messages(expr: str, prompt: str) -> list[dict]:
     if prompt == "starter":
         return [{"role": "system", "content": STARTER_SYSTEM},
                 {"role": "user", "content": STARTER_USER.format(expr=expr)}]
-    split = prompt in ("split", "split3", "split3x")
+    split = prompt in ("split", "split3", "split3x", "split3s")
     msgs = [{"role": "system", "content": SPLIT_SYSTEM if split else RULES_SYSTEM}]
-    if prompt in ("fewshot", "lite", "split", "split3", "split3x"):
+    if prompt in ("fewshot", "lite", "split", "split3", "split3x", "split3s"):
         shots = {"fewshot": FEWSHOT_FULL, "lite": FEWSHOT_LITE,
-                 "split": FEWSHOT_SPLIT, "split3": FEWSHOT_SPLIT3, "split3x": FEWSHOT_SPLIT3X}[prompt]
+                 "split": FEWSHOT_SPLIT, "split3": FEWSHOT_SPLIT3, "split3x": FEWSHOT_SPLIT3X, "split3s": FEWSHOT_SPLIT3S}[prompt]
         for _, q, a in shots:
             msgs.append({"role": "user", "content": USER_TMPL.format(expr=q)})
             msgs.append({"role": "assistant", "content": a})

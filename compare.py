@@ -32,7 +32,7 @@ def main():
     for d in sorted(glob.glob(f"{root}/*/")):
         n = os.path.basename(d.rstrip("/"))
         rows[n] = (f"{d}val/summary.json", f"{d}train/summary.json")
-    for run in sorted(glob.glob("runs/t2_*")):                      # tier-2 training runs
+    for run in sorted(glob.glob("runs/t2_*") + glob.glob("runs/t3_*")):                      # tier-2 training runs
         for v in sorted(glob.glob(f"{run}/eval/checkpoint-*/summary.json"),
                         key=lambda p: int(p.split("-")[-1].split("/")[0])):
             ck = v.split("/")[-2]
