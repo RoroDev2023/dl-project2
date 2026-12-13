@@ -24,7 +24,7 @@ from pathlib import Path
 
 from common import (BASE_MODEL, MAX_NEW_TOKENS, PARAM_CAP, count_adapter_params, load_split, parse_final,
                     print_summary, save_json, summarize)
-from gen import make_generator
+from gen import describe_device, make_generator, pick_dtype
 from prompts import PROMPTS, render
 
 MISSING = -999999   # written when no FINAL answer could be parsed (counts as wrong)
@@ -68,6 +68,8 @@ def main():
         print("frozen base model: 0 trainable parameters")
 
     gen = make_generator(args.backend, args.adapter, args.dtype, base=args.base)
+    device = describe_device()
+    print(f"device: {device} | dtype={args.dtype} -> {pick_dtype(args.dtype)} | batch_size={args.batch_size}")
     prompts = [render(gen.tok, r["expression"], args.prompt) for r in rows]
     t0 = time.time()
     outs = gen.generate(prompts, n=1, temperature=0.0, max_new_tokens=MAX_NEW_TOKENS,
@@ -102,7 +104,7 @@ def main():
 
     s = summarize(preds)
     s.update({"split": args.split, "prompt": args.prompt, "adapter": args.adapter,
-              "trainable_params": n_params, "backend": args.backend, "dtype": args.dtype,
+              "trainable_params": n_params, "backend": args.backend, "dtype": args.dtype, "batch_size": args.batch_size, "device": device,
               "seconds": round(secs, 1)})
     save_json(s, out / "summary.json")
     print_summary(s, f"{args.split} | prompt={args.prompt} | adapter={tag} | {args.backend}")

@@ -2,7 +2,7 @@
 
 You are working on **NYU DL Fall 2026, Project 2**: teach `Qwen/Qwen2.5-0.5B-Instruct` integer
 arithmetic with **GRPO + LoRA**, scored by a Kaggle competition. Owner: Rahim (ra3716).
-Kaggle closes **Sun Dec 13, 11:59pm ET**. Report due Tue Dec 15.
+Kaggle closes **Tue Dec 15, 11:59pm ET** (extended by 2 days). Report due Tue Dec 15.
 
 ## 1. Competition rules: HARD constraints (breaking one = disqualification)
 - Base model `Qwen/Qwen2.5-0.5B-Instruct` only. No other model, teacher, or external data.
@@ -76,6 +76,19 @@ Key results so far (val accuracy, 300 q):
 off by exactly 100 (`2236 - 32 = 2104`, `3588 - 84 = 3404`): wrong borrow into the hundreds.
 Multiplication is basically solved. `split3s` (final subtraction split into tens then ones) was
 89% frozen, training run `runs/t3_split3s_A` in progress.
+
+## 4b. Dec 13 additions (agent `cl`, branch `claude/neg-group-lr-decay`)
+New `train_grpo.py` flags, all off by default (old commands unchanged):
+- `--decay_steps N`: warmup -> constant -> linear decay to 0 over the last N steps. With `--warmup_steps 10
+  --decay_steps 100 --max_steps 400` the LR matches run A exactly up to step 300.
+- `--resume_from DIR`: resume a Trainer checkpoint (adapter + optimizer + scheduler + step).
+- `--neg_lam L`: all-wrong groups give zero GRPO signal; with L > 0 each wrong completion in such a group gets
+  an extra advantage `-L * conf` (conf = geometric-mean token prob), so confident mistakes are pushed down
+  hardest. Answer-only reward, no step checking (`neg_group_grpo.py`, simplified LENS / RL-ZVP).
+`gen.pick_dtype("auto")` now gives fp32 (not fp16) on GPUs without native bf16 (T4/V100); `evaluate.py`
+records device, dtype and batch size in summary.json. `audit_preds.py` scores eval folders and counts answers
+that flip between dtype / batch size / GPU. Jobs: `bash scripts/cl_submit.sh` (respects the 3-job limit),
+`scripts/cl_job4_audit_l40s.sbatch` when a slot frees. Test: `python tests/test_neg_group.py` (CPU).
 
 ## 5. How to judge a result (important, we got burned once)
 - Primary metric: **val wrong** (held-out, 300 q). Train accuracy is IN-SAMPLE: it only breaks ties

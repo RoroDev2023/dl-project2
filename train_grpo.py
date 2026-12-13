@@ -56,11 +56,20 @@ def parse_args():
     ap.add_argument("--max_completion_length", type=int, default=MAX_NEW_TOKENS)
     ap.add_argument("--soft_len", type=int, default=96, help="'shaped' reward: length penalty starts here")
     ap.add_argument("--mask_truncated", action="store_true", help="drop truncated completions from the loss")
+    ap.add_argument("--neg_lam", type=float, default=0.0,
+                    help="all-wrong groups: extra advantage -neg_lam*conf on each wrong completion "
+                         "(neg_group_grpo.py; 0 = plain GRPO)")
     # optimisation
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--scheduler", default="constant_with_warmup")
     ap.add_argument("--warmup_steps", type=int, default=10)
     ap.add_argument("--max_steps", type=int, default=300)
+    ap.add_argument("--decay_steps", type=int, default=0,
+                    help="warmup -> constant -> linear decay to 0 over the last N steps (0 = use --scheduler). "
+                         "With --warmup_steps 10 it matches the A run exactly until max_steps - N")
+    ap.add_argument("--resume_from", default=None,
+                    help="resume a Trainer checkpoint (adapter + optimizer + scheduler + step), "
+                         "e.g. runs/sweep_A_attn7/checkpoint-300; build flags must match that run")
     ap.add_argument("--prompts_per_step", type=int, default=16, help="questions per optimizer step")
     ap.add_argument("--micro_bs", type=int, default=32, help="completions per forward pass (lower if OOM)")
     ap.add_argument("--gradient_checkpointing", action="store_true")
@@ -137,10 +146,14 @@ def main():
 
     # ---- config
     grad_accum = max(1, a.prompts_per_step * a.G // a.micro_bs)
+    if a.decay_steps > 0:
+        from neg_group_grpo import wsd_schedule_args
+        sched = wsd_schedule_args(a.max_steps, warmup_steps=a.warmup_steps, decay_steps=a.decay_steps)
+    else:
+        sched = dict(lr_scheduler_type=a.scheduler, warmup_steps=a.warmup_steps, max_steps=a.max_steps)
     cfg = make_config(
         output_dir=str(out), seed=a.seed, report_to="none",
-        learning_rate=a.lr, lr_scheduler_type=a.scheduler, warmup_steps=a.warmup_steps,
-        max_steps=a.max_steps, per_device_train_batch_size=a.micro_bs,
+        learning_rate=a.lr, **sched, per_device_train_batch_size=a.micro_bs,
         gradient_accumulation_steps=grad_accum, max_grad_norm=1.0, weight_decay=0.0,
         num_generations=a.G, max_completion_length=a.max_completion_length,
         temperature=a.temperature, top_p=1.0, top_k=0, repetition_penalty=1.0,
@@ -155,15 +168,20 @@ def main():
         log_completions=True, num_completions_to_print=2,
     )
 
-    trainer = GRPOTrainer(model=model, reward_funcs=build_reward_funcs(a.reward, a.soft_len), args=cfg,
+    trainer_cls, extra = GRPOTrainer, {}
+    if a.neg_lam > 0:
+        from neg_group_grpo import NegGroupGRPOTrainer
+        trainer_cls, extra = NegGroupGRPOTrainer, {"neg_lam": a.neg_lam, "correct_threshold": 0.5}
+    trainer = trainer_cls(model=model, reward_funcs=build_reward_funcs(a.reward, a.soft_len), args=cfg,
                           train_dataset=ds, processing_class=tok,
-                          callbacks=[LogToFile(out / "log.jsonl")])
+                          callbacks=[LogToFile(out / "log.jsonl")], **extra)
 
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     print(f"GPU: {gpu} | G={a.G} prompts/step={a.prompts_per_step} micro_bs={a.micro_bs} "
-          f"grad_accum={grad_accum} lr={a.lr} beta={a.beta} reward={a.reward}")
+          f"grad_accum={grad_accum} lr={a.lr} beta={a.beta} reward={a.reward} "
+          f"decay_steps={a.decay_steps} neg_lam={a.neg_lam} resume_from={a.resume_from}")
     t0 = time.time()
-    trainer.train()
+    trainer.train(resume_from_checkpoint=a.resume_from)
     wall = time.time() - t0
 
     trainer.save_model(str(out / "final"))

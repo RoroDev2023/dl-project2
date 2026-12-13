@@ -21,11 +21,22 @@ from common import BASE_MODEL, MAX_NEW_TOKENS
 
 
 def pick_dtype(name: str = "auto") -> torch.dtype:
+    """'auto': bf16 only where the GPU runs it natively (compute capability >= 8: A100, L40S, A10, RTX 30xx+).
+    T4 / V100 -> fp32, not fp16: is_bf16_supported() can report True there via emulation, and fp16 can
+    overflow. fp32 is the closest stand-in for our bf16 numbers."""
     if name == "auto":
-        if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+        if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8:
             return torch.bfloat16
-        return torch.float16 if torch.cuda.is_available() else torch.float32
+        return torch.float32
     return {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}[name]
+
+
+def describe_device() -> str:
+    """One line saying where a result was produced (greedy text can change with GPU / dtype / batch size)."""
+    if not torch.cuda.is_available():
+        return f"cpu | torch {torch.__version__}"
+    cc = torch.cuda.get_device_capability()
+    return f"{torch.cuda.get_device_name()} (cc {cc[0]}.{cc[1]}) | torch {torch.__version__}"
 
 
 def load_tokenizer(base: str = BASE_MODEL):
