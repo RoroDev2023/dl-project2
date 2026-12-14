@@ -15,8 +15,10 @@ Kaggle closes **Tue Dec 15, 11:59pm ET** (extended by 2 days). Report due Tue De
 - The prompt may depend **only on the expression text**, never on row id or difficulty label.
 - Few-shot examples in prompts must come from **train.csv** (selfcheck.py verifies this).
 - Do not compute test answers by any means other than the trained model.
-- Gray zone, **do NOT do without Rahim's explicit OK** (TA question pending): step-level rewards that
-  verify intermediate equations, SFT on scripted/programmatic traces, RFT.
+- **Approved by the professor on Slack (Dec 13)**: script-written worked solutions for TRAIN questions
+  (kept only if the final answer matches the train label), used for SFT and in the GRPO reward. Rahim
+  OK'd SFT on them (`make_sft_traces.py` -> `rft_sft.py` -> `train_grpo.py --init_adapter`). Report the
+  SFT-only result separately; GRPO must still run after SFT. RFT on the model's own samples: still ask.
 
 ## 2. Operational rules for agents
 - **Never submit to Kaggle.** Rahim submits and picks finals by hand (daily limit, final selection).
@@ -89,6 +91,7 @@ New `train_grpo.py` flags, all off by default (old commands unchanged):
 records device, dtype and batch size in summary.json. `audit_preds.py` scores eval folders and counts answers
 that flip between dtype / batch size / GPU. Jobs: `bash scripts/cl_submit.sh` (respects the 3-job limit),
 `scripts/cl_job4_audit_l40s.sbatch` when a slot frees. Test: `python tests/test_neg_group.py` (CPU).
+SFT warm start: `bash scripts/cl_submit_sft.sh` (SFT job + 2 GRPO seeds that wait for it).
 
 ## 5. How to judge a result (important, we got burned once)
 - Primary metric: **val wrong** (held-out, 300 q). Train accuracy is IN-SAMPLE: it only breaks ties

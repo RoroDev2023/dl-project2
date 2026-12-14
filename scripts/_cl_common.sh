@@ -9,11 +9,11 @@ echo "job ${SLURM_JOB_ID:-local} on $(hostname): $(nvidia-smi --query-gpu=name -
 A_FLAGS="--train_csv train --prompt split3 --lora attn_r7 --G 8 --temperature 1.0 --reward shaped \
  --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 25"
 
-# val + train for checkpoints >= 300 (where the decay happens), same layout as tier2/3 -> compare.py
+# val + train for checkpoints >= EVAL_FROM (default 300), same layout as tier2/3 -> compare.py
 cl_eval() {
   local OUT=$1
   for C in $(ls -d $OUT/checkpoint-* | sort -t- -k2 -n); do
-    [ "${C##*-}" -ge 300 ] || continue
+    [ "${C##*-}" -ge "${EVAL_FROM:-300}" ] || continue
     python evaluate.py --split validation --prompt split3 --adapter $C --show_errors 0 --out $OUT/eval/$(basename $C)
     python evaluate.py --split train      --prompt split3 --adapter $C --show_errors 0 --out $OUT/eval_train/$(basename $C)
   done
