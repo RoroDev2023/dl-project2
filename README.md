@@ -4,6 +4,35 @@ Teach `Qwen/Qwen2.5-0.5B-Instruct` integer arithmetic with GRPO (RLVR) through a
 of **≤ 1M trainable parameters**. Single greedy completion, ≤128 new tokens, answer on a
 `FINAL: <int>` line.
 
+## Final Kaggle submissions (reproduce these)
+
+| Kaggle file (selected) | Adapter | LoRA preset, trainable params | Val (300) | Public (180) |
+|---|---|---|---|---|
+| `submission.csv` = **A-400** | `final_adapters/A_attn7_400` | `attn_r7` (q,k,v,o r=7), 946,176 | 298 | 178 (0.98888) |
+| `sub_mlpqv2_s42_350.csv` | `final_adapters/mlpqv2_s42_350` | `mlp_r2_qv_r2`, 964,608 | 299 | 177 (0.98333) |
+
+The exact files we uploaded are in `submissions/`. Regenerate them with the exact inference script
+(single greedy completion, max 128 new tokens, fixed `split3` prompt):
+
+```bash
+python evaluate.py --split test --prompt split3 --adapter final_adapters/A_attn7_400    --dtype bf16 --out runs/repro_A400
+python evaluate.py --split test --prompt split3 --adapter final_adapters/mlpqv2_s42_350 --dtype bf16 --out runs/repro_s42_350
+# runs/repro_*/submission.csv == submissions/*.csv ; same commands with --split validation give 298/300 and 299/300
+```
+
+- **Hardware.** bf16 on an Ampere-or-newer GPU (A100, L40S). On A100 we checked that batch size 1 vs 64 and
+  fp32 change **0 of 600** test answers for A-400 (`audit_preds.py`). On GPUs without native bf16 (T4, V100)
+  `--dtype auto` uses fp32; expect up to ~2/300 validation answers to differ.
+- **Training** (one A100, ~36 min each). GRPO sampling is not bit-reproducible across GPUs, so a retrain lands
+  within about +/-2 validation questions; the committed adapters are the exact submitted models.
+
+```bash
+python train_grpo.py --train_csv train --prompt split3 --lora attn_r7 --G 8 --temperature 1.0 --seed 42 \
+  --reward shaped --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 50 --out runs/sweep_A_attn7      # -> checkpoint-400
+python train_grpo.py --train_csv train --prompt split3 --lora mlp_r2_qv_r2 --G 8 --temperature 1.0 --seed 42 \
+  --reward shaped --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 50 --out runs/t4_mlpqv2_s42      # -> checkpoint-350
+```
+
 ## Plan in one paragraph
 The public LB is 180 questions, and the top teams are 0–2 questions apart, so we target ≥99% on
 **validation**, not the public score. At that accuracy most GRPO groups are all-correct, so
@@ -60,9 +89,7 @@ python passrate.py --prompt fewshot --adapter runs/r1/checkpoint-XXX --out runs/
 python make_filtered.py --passrate runs/pr1/passrate.csv --out data/train_r2.csv
 python train_grpo.py --train_csv data/train_r2.csv --init_adapter runs/r1/checkpoint-XXX --out runs/r2
 
-# Phase 4 - final: SAME script, prompt, backend, dtype for val and test
-python evaluate.py --split validation --prompt fewshot --adapter final_adapter --dtype bf16
-python evaluate.py --split test       --prompt fewshot --adapter final_adapter --dtype bf16
+# Phase 4 - final: see "Final Kaggle submissions" at the top (split3 prompt, bf16, same script for val and test)
 python plot_training.py --runs runs/r1 runs/r2 --labels round1 round2 --out figs/training.png
 ```
 
