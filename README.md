@@ -4,33 +4,62 @@ Teach `Qwen/Qwen2.5-0.5B-Instruct` integer arithmetic with GRPO (RLVR) through a
 of **≤ 1M trainable parameters**. Single greedy completion, ≤128 new tokens, answer on a
 `FINAL: <int>` line.
 
-## Final Kaggle submissions (reproduce these)
+## Final Kaggle submissions
 
-| Kaggle file (selected) | Adapter | LoRA preset, trainable params | Val (300) | Public (180) |
-|---|---|---|---|---|
-| `submission.csv` = **A-400** | `final_adapters/A_attn7_400` | `attn_r7` (q,k,v,o r=7), 946,176 | 298 | 178 (0.98888) |
-| `sub_mlpqv2_s42_350.csv` | `final_adapters/mlpqv2_s42_350` | `mlp_r2_qv_r2`, 964,608 | 299 | 177 (0.98333) |
+Team **J.P.R.** selected MLP+QV-350 and Trace V4-50. Our official private score was
+**0.99047 (416/420)**. SFT+GRPO-400 scored higher on the private split but was not
+selected and did not count toward the team standing.
 
-The exact files we uploaded are in `submissions/`. Regenerate them with the exact inference script
-(single greedy completion, max 128 new tokens, fixed `split3` prompt):
+| Model | Kaggle file (submission ID) | Selected | Val (300) | Public (180) | Private (420) |
+|---|---|---|---:|---:|---:|
+| MLP+QV-350 | `sub_mlpqv2_s42_350.csv` (`59795496`) | Yes | 299 | 177 (0.98333) | **416 (0.99047)** |
+| Trace V4-50 | `submission.csv` (`59782921`) | Yes | 299 | 178 (0.98888) | 414 (0.98571) |
+| SFT+GRPO-400 | `sftgrpo_s42_400.csv` (`59845400`) | No | — | 177 (0.98333) | 419 (0.99761) |
+
+### Reproduce MLP+QV-350
+
+The selected checkpoint uses `mlp_r2_qv_r2` (rank 2 on gate, up, down, q and v;
+964,608 trainable parameters). Use the same fixed `split3` prompt, bf16 and one
+greedy completion of at most 128 new tokens for validation and test:
 
 ```bash
-python evaluate.py --split test --prompt split3 --adapter final_adapters/A_attn7_400    --dtype bf16 --out runs/repro_A400
+python evaluate.py --split validation --prompt split3 --adapter final_adapters/mlpqv2_s42_350 --dtype bf16 --out runs/repro_s42_350_val
 python evaluate.py --split test --prompt split3 --adapter final_adapters/mlpqv2_s42_350 --dtype bf16 --out runs/repro_s42_350
-# runs/repro_*/submission.csv == submissions/*.csv ; same commands with --split validation give 298/300 and 299/300
 ```
 
-- **Hardware.** bf16 on an Ampere-or-newer GPU (A100, L40S). On A100 we checked that batch size 1 vs 64 and
-  fp32 change **0 of 600** test answers for A-400 (`audit_preds.py`). On GPUs without native bf16 (T4, V100)
-  `--dtype auto` uses fp32; expect up to ~2/300 validation answers to differ.
-- **Training** (one A100, ~36 min each). GRPO sampling is not bit-reproducible across GPUs, so a retrain lands
-  within about +/-2 validation questions; the committed adapters are the exact submitted models.
+Compare `runs/repro_s42_350/submission.csv` with [`submissions/mlpqv2_s42_350.csv`](submissions/mlpqv2_s42_350.csv).
+Use an A100 or another GPU with native bf16 support. The original 400-step training
+run took about 36 minutes on one A100; we used **checkpoint 350**. Retraining can
+vary across GPUs, so use the committed adapter to reproduce the submission.
 
 ```bash
-python train_grpo.py --train_csv train --prompt split3 --lora attn_r7 --G 8 --temperature 1.0 --seed 42 \
-  --reward shaped --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 50 --out runs/sweep_A_attn7      # -> checkpoint-400
 python train_grpo.py --train_csv train --prompt split3 --lora mlp_r2_qv_r2 --G 8 --temperature 1.0 --seed 42 \
   --reward shaped --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 50 --out runs/t4_mlpqv2_s42      # -> checkpoint-350
+```
+
+### Trace V4-50 and SFT+GRPO-400
+
+- **Trace V4-50** came from the [GRPO-RLVR notebook](https://github.com/Jeet1922/GRPO-RLVR).
+  The selected `V4_trace_e3` run used `work_ex`, three epochs of supervised
+  training and rank 1 on all seven projections (549,888 parameters). GRPO
+  checkpoint 50 scored 100/100 easy, 100/100 medium and 99/100 hard.
+  Its adapter and `p2_predict.py` are in the separate `final_bundle.zip`.
+- **SFT+GRPO-400** used the seed-42 warm-start pipeline in
+  [`cl_job5_sft.sbatch`](scripts/cl_job5_sft.sbatch) and
+  [`cl_job6_sft_grpo.sbatch`](scripts/cl_job6_sft_grpo.sbatch).
+  The checkpoint and validation results are not included in this repository.
+
+### Earlier comparison: A-400
+
+A-400 tied Trace V4-50 on the public split, but it was a different submission.
+It used `attn_r7` (946,176 parameters), scored 298/300 on validation, and produced
+[`submissions/A_attn7_400.csv`](submissions/A_attn7_400.csv). On A100, changing
+batch size from 64 to 1 or switching to fp32 changed none of its 600 test answers.
+
+```bash
+python evaluate.py --split test --prompt split3 --adapter final_adapters/A_attn7_400 --dtype bf16 --out runs/repro_A400
+python train_grpo.py --train_csv train --prompt split3 --lora attn_r7 --G 8 --temperature 1.0 --seed 42 \
+  --reward shaped --max_completion_length 128 --lr 5e-5 --max_steps 400 --save_steps 50 --out runs/sweep_A_attn7
 ```
 
 ## Plan in one paragraph
@@ -64,6 +93,7 @@ checkpoint by val accuracy.
 | `attn_r7` | q, k, v, o @ r=7 | 946,176 |
 | `mlp_r2` | gate, up, down @ r=2 | 829,440 |
 | `mlp_r2_qv_r1` (default) | MLP @ r=2 + q, v @ r=1 | 897,024 |
+| `mlp_r2_qv_r2` (MLP+QV-350) | MLP + q, v @ r=2 | 964,608 |
 | `attn_r3_mlp_r1` | attn @ r=3 + MLP @ r=1 | 820,224 |
 | `all_r1` | all 7 @ r=1 | 549,888 |
 
