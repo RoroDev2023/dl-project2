@@ -28,15 +28,18 @@ EQ = re.compile(r"^\s*(\d+)\s*([-+*])\s*(\d+)\s*=\s*(\d+)\s*$")
 OPS = {"+": lambda x, y: x + y, "-": lambda x, y: x - y, "*": lambda x, y: x * y}
 
 
-def trace(expr: str) -> list[str]:
-    """Lines of the worked solution (without FINAL)."""
+def trace(expr: str, style: str = "split3") -> list[str]:
+    """Lines of the worked solution (without FINAL).
+    style 'split3x': every times-tens product goes through the 2d x 1d step first (76 * 9 = 684 / 76 * 90 = 6840),
+    the format of FEWSHOT_SPLIT3X; the remaining errors of every model so far are times-tens products."""
     if m := re.fullmatch(r"(\d+) \* (\d+) - (\d+)", expr):
         a, b, c = map(int, m.groups())
         x = a * b
+        tens = lambda t: ([f"{a} * {t // 10} = {a * (t // 10)}"] if style == "split3x" else []) + [f"{a} * {t} = {a * t}"]
         if b % 10 == 0:
-            return [f"{a} * {b} = {x}", f"{x} - {c} = {x - c}"]
+            return tens(b) + [f"{x} - {c} = {x - c}"]
         t, o = b - b % 10, b % 10
-        return [f"{a} * {b} = {a} * {t} + {a} * {o}", f"{a} * {t} = {a * t}", f"{a} * {o} = {a * o}",
+        return [f"{a} * {b} = {a} * {t} + {a} * {o}"] + tens(t) + [f"{a} * {o} = {a * o}",
                 f"{a * t} + {a * o} = {x}", f"{x} - {c} = {x - c}"]
     if m := re.fullmatch(r"(\d+) \+ (\d+) \* (\d+)", expr):
         a, b, c = map(int, m.groups())
@@ -70,13 +73,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--train_csv", default="data/train.csv")
     ap.add_argument("--out", default="data/sft_split3.jsonl")
+    ap.add_argument("--style", default="split3", choices=["split3", "split3x"],
+                    help="trace format; must match the --prompt used for SFT, GRPO and evaluation")
     ap.add_argument("--repeat_hard", type=int, default=1,
                     help="write each 'a * b - c' trace this many times (upweights the template with most errors)")
     a = ap.parse_args()
 
     kept, dropped, shapes = [], Counter(), Counter()
     for r in csv.DictReader(open(a.train_csv)):
-        lines = trace(r["expression"])
+        lines = trace(r["expression"], a.style)
         final = int(lines[-1].split("=")[-1])
         if not check(lines):
             dropped["bad step"] += 1
