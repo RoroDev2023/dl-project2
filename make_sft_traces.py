@@ -70,6 +70,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--train_csv", default="data/train.csv")
     ap.add_argument("--out", default="data/sft_split3.jsonl")
+    ap.add_argument("--repeat_hard", type=int, default=1,
+                    help="write each 'a * b - c' trace this many times (upweights the template with most errors)")
     a = ap.parse_args()
 
     kept, dropped, shapes = [], Counter(), Counter()
@@ -86,10 +88,14 @@ def main():
         kept.append({"id": r["id"], "expression": r["expression"],
                      "completion": "\n".join(lines + [f"FINAL: {final}"]), "answer": r["answer"]})
 
+    n_rows = 0
     with open(a.out, "w") as f:
         for k in kept:
-            f.write(json.dumps(k) + "\n")
-    print(f"kept {len(kept)} traces -> {a.out} | dropped {dict(dropped) or 0}")
+            reps = a.repeat_hard if re.fullmatch(r"\d+ \* \d+ - \d+", k["expression"]) else 1
+            for _ in range(reps):
+                f.write(json.dumps(k) + "\n")
+                n_rows += 1
+    print(f"kept {len(kept)} traces -> {a.out} ({n_rows} rows, a*b-c x{a.repeat_hard}) | dropped {dict(dropped) or 0}")
     print("by shape:", dict(shapes))
     hard = [k for k in kept if re.fullmatch(r"\d+ \* \d+ - \d+", k["expression"])]
     for k in [h for h in hard if not h["expression"].split(" * ")[1].split()[0].endswith("0")][:1] + \
