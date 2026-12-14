@@ -1,5 +1,6 @@
 #!/bin/bash
-# GRPO (exact A config) starting from the SFT adapter.  sbatch ... scripts/cl_job6_sft_grpo.sbatch SEED
+# GRPO (exact A config) starting from an SFT adapter.
+#   sbatch scripts/cl_job6_sft_grpo.sbatch SEED [SFT_RUN]   (SFT_RUN default cl_sft, e.g. cl_sft_v4)
 # One change vs A: the warm start. Evaluated from checkpoint 100 to see where GRPO helps after SFT.
 #SBATCH --job-name=dlp2-cl-sftgrpo
 #SBATCH --time=02:30:00
@@ -11,7 +12,9 @@
 #SBATCH --output=logs/%x_%j.out
 source scripts/_cl_common.sh
 set -e
-SEED=${1:?usage: sbatch scripts/cl_job6_sft_grpo.sbatch SEED}
-[ -f runs/cl_sft/final/adapter_model.safetensors ] || { echo "no SFT adapter: run cl_job5_sft first"; exit 1; }
-EVAL_FROM=100 cl_train runs/cl_sftgrpo_s$SEED --seed $SEED --init_adapter runs/cl_sft/final --save_steps 50
+SEED=${1:?usage: sbatch scripts/cl_job6_sft_grpo.sbatch SEED [SFT_RUN]}
+SFT=${2:-cl_sft}
+TAG=${SFT#cl_}                       # cl_sft -> sft, cl_sft_v4 -> sft_v4
+[ -f runs/$SFT/final/adapter_model.safetensors ] || { echo "no SFT adapter in runs/$SFT/final"; exit 1; }
+EVAL_FROM=100 cl_train runs/cl_${TAG}grpo_s$SEED --seed $SEED --init_adapter runs/$SFT/final --save_steps 50
 python compare.py | grep -E "candidate|A-400|cl_sft"
