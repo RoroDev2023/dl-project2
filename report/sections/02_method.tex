@@ -1,0 +1,123 @@
+\section{Method}
+We froze the base weights and trained low-rank adapters
+(LoRA)~\cite{hu2022lora}. For a weight matrix with input and output
+dimensions $d_{\rm in}$ and $d_{\rm out}$, a rank-$r$ adapter adds
+$r(d_{\rm in}+d_{\rm out})$ trainable parameters.
+The same budget can therefore buy a larger rank in a few projections
+or a smaller rank in more places. In Qwen's 24 layers, rank 14 on
+query and value (Q/V) costs exactly as much as rank 7 on query, key,
+value and output. We used this equality to test how to allocate the
+budget without changing the number of trainable parameters.
+
+GRPO~\cite{shao2024deepseekmath} samples $G$ completions for a prompt
+and compares their rewards within the group. With reward $R_i$, group
+mean $\bar R$, and group standard deviation $s_R$, the advantage is
+\[
+  A_i = (R_i-\bar R)/(s_R+\epsilon).
+\]
+The group mean serves as a baseline instead of a separately trained
+critic. The update favors above-average completions while clipping
+the change in their probability ratio relative to the sampling policy.
+If every reward is identical, all advantages are zero. A group with
+no correct samples can still provide a formatting signal if some
+answers parse and others do not.
+
+\subsection{What Can the Frozen Model Sample?}
+We first replicated the starter training settings with the
+TRL trainer~\cite{trlgrpo}: rank 8 on Q/V (540,672 parameters),
+150 steps, $G=4$, temperature 0.9, learning rate $2\times10^{-5}$,
+a 64-token training cap, and KL coefficient 0.02. The frozen and
+starter evaluations used the same prompt, which made showing work
+optional. Mean completion length was just 6.9 tokens before training
+and 6.7 afterward.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/sampling.pdf}
+\caption{How often did eight samples contain a correct answer?
+Each bar represents 600 training questions. The middle segment
+contains both successes and failures. We used a higher temperature
+for the supervised model to elicit mistakes, so the panels describe
+two sampling regimes rather than an isolated effect of SFT.}
+\label{fig:sampling}
+\end{figure}
+
+To see what the reward could reinforce, we sampled eight completions
+for each training question with the frozen model. On 544 of 600
+hard questions, all eight missed (Figure~\ref{fig:sampling}).
+Only two easy questions had that outcome. Restricting training to
+questions with both correct and incorrect samples gave a rank-14
+Q/V run 48.7\% validation accuracy, up from 47.7\% without filtering.
+Both versions solved just three hard questions. Filtering found
+questions the model could sometimes solve, but it excluded most
+of the very questions we wanted it to learn.
+
+\subsection{Three Models Evaluated on Kaggle}
+\paragraph{MLP+QV-350.}
+We used a prompt called \texttt{split3}. Three fixed
+training examples illustrated subtraction, order of operations, and
+two-digit multiplication. For the last example, the prompt showed
+how to write $76\times92$ as $76\times90+76\times2$. The model
+generated the intermediate steps itself at inference.
+
+We applied rank-2 LoRA to the gate, up and down projections in the
+feed-forward layers and to the attention query and value projections
+($\alpha=4$, 964,608 trainable parameters). We trained directly with
+GRPO on all 1,800 questions, sampling eight completions per prompt
+at temperature 1.0. The reward assigned 1 for a correct answer, 0.1
+for a parseable wrong answer, and 0 for a missing answer, with
+penalties for exceeding 96 tokens, truncation without an answer,
+and text after the final line. The 400-step run used seed 42,
+a learning rate of $5\times10^{-5}$ and no KL penalty. It took
+about 36 minutes on one NVIDIA A100. We submitted checkpoint 350.
+
+\paragraph{Trace V4-50.}
+Our second selection used rank 1 on all seven attention and
+feed-forward projections ($\alpha=2$, 549,888 parameters).
+We ran three epochs of supervised fine-tuning (SFT) on worked
+solutions at $2\times10^{-4}$. The \texttt{work\_ex} prompt showed
+three examples with partial products. We kept the 125 training
+questions on which at least one of 16 samples was wrong.
+GRPO drew 16 completions per prompt at $T=1$, with learning rate
+$5\times10^{-5}$ and no KL penalty. A parseable answer earned 0.1
+plus 1 if correct. On an A100 40\,GB, SFT took 90 seconds and
+the full 200-step GRPO run took 1,751 seconds.
+% TODO: Get V4_trace_e3[sft_only] from results.json for the pre-GRPO score.
+
+\paragraph{SFT+GRPO-400.}
+This run paired the three examples with a supervised warm start.
+The training scripts specify two epochs of SFT at a learning
+rate of $10^{-4}$ on worked solutions
+for the 1,800 training expressions, followed by 400 steps of GRPO
+with eight completions per prompt. The adapter used rank 7 on all
+four attention projections (946,176 parameters). The GRPO stage
+used the same reward, temperature, learning rate and seed as
+MLP+QV-350. We evaluated the checkpoint at step 400.
+% TODO: Add the cl_sft and cl_sftgrpo_s42 validation logs when available.
+
+\subsection{Controlled Trace Experiments}
+For these experiments the prompt requested one short line per
+operation and contained no worked examples. We constructed the
+supervised targets from the 1,800 training expressions, checked
+their final answers against the supplied labels, and computed loss
+on the completion tokens. We used 300 steps, a batch size of eight,
+a learning rate of $10^{-4}$ and seed 42. We varied the target
+format first, then the adapter placement.
+
+\paragraph{Finding arithmetic mistakes.}
+After SFT, sampling at a higher temperature ($T=1.3$) from the
+rank-14 partial-product adapter gave 1,003 training questions with
+both correct and incorrect samples. For 614 of them, every failure
+was unparseable. We called the other 389 \emph{near misses}: the
+model had produced both a correct answer and a different, parseable
+integer. Of these, 289 were hard questions. We kept all 389 and
+sampled 10\% of the remaining questions within each difficulty,
+rounding down. The resulting 529-question subset included 97 easy,
+112 medium and 320 hard questions.
+
+\paragraph{Group size at a fixed completion budget.}
+Both runs started from the rank-7 attention adapter and reused the
+529 questions. We held seed 42, the starter reward, $T=1.3$,
+learning rate $2\times10^{-6}$ and zero KL penalty fixed.
+Each run sampled 600 completions over 75 updates. With $G=8$
+each update drew one prompt; with $G=4$ it drew two.

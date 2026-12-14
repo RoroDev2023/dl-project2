@@ -1,0 +1,48 @@
+\documentclass[letterpaper]{article}
+\usepackage{aaai2026}
+\usepackage{times,helvet,courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx,caption,booktabs,amsmath}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+\setcounter{secnumdepth}{1}
+\nocopyright
+\pdfinfo{
+  /Title (Teaching Qwen Integer Arithmetic with Fewer Than One Million Trainable Parameters)
+  /Author (Philip Vetsas, Rahim Askarov, Surajit Maji)
+}
+
+\title{Teaching Qwen Integer Arithmetic\\with Fewer Than One Million Trainable Parameters}
+\author{Philip Vetsas, Rahim Askarov, Surajit Maji}
+\affiliations{
+  NYU Tandon School of Engineering, CS-GY 6953 Deep Learning, Fall 2026\\
+  Team J.P.R.: \texttt{pmv264@nyu.edu}, \texttt{ra3716@nyu.edu}, \texttt{sm14460@nyu.edu}\\
+  Code: \url{https://github.com/RoroDev2023/dl-project2}\\
+  \url{https://github.com/Jeet1922/GRPO-RLVR}
+}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+We adapted Qwen2.5-0.5B-Instruct to solve integer arithmetic problems
+with fewer than one million trainable parameters. Our best selected
+model used three worked examples in the prompt and group relative
+policy optimization (GRPO) without supervised fine-tuning. It solved
+416 of 420 private test questions (99.05\%). A later model with a
+supervised warm start tied it on the public split and solved 419
+private questions (99.76\%), but was not selected for the competition.
+In a separate controlled experiment, supervised fine-tuning already
+solved 299 of 300 validation questions. Subsequent GRPO matched that
+result with four samples per prompt and lost one answer with eight.
+\end{abstract}
+
+\input{sections/01_intro}
+\input{sections/02_method}
+\input{sections/03_results}
+\input{sections/04_discussion}
+\bibliographystyle{unsrt}
+{\small\raggedright
+\bibliography{references}
+}
+\end{document}

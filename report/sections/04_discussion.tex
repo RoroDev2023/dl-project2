@@ -1,0 +1,41 @@
+\section{Error Analysis}
+Both failures in Figure~\ref{fig:traces} started with a wrong
+product. On the right, the model wrote 409 instead of 399.
+Multiplying by ten amplified the error to 100, which persisted
+through the remaining steps.
+
+On $48\times64-67$, both GRPO variants reached 3072.
+The $G=4$ model correctly subtracted 67 to get 3005;
+the $G=8$ model returned 2905.
+
+Trace V4-50 made its only validation error on $21\times62-88$.
+It found both partial products correctly but wrote
+\texttt{1260 + 42 = 1202}. Its final answer, 1114 instead of
+1214, preserved that addition error.
+
+\section{Discussion and Limitations}
+SFT+GRPO-400 solved three more private questions than MLP+QV-350.
+The models differed in adapter placement, rank, and checkpoint step
+as well as initialization. We cannot attribute that difference to
+the supervised warm start alone.
+
+Mean training reward was higher for $G=8$ than for $G=4$
+(0.890 versus 0.870), yet the former made one more validation
+error. Reward measured sampled answers on a near-miss subset;
+validation measured greedy answers on a balanced split. With only
+one miss after SFT, the maximum possible gain was 0.33 points.
+
+Trace V4-50's public lead was one question (0.56 percentage
+points). Its checkpoint history starts at GRPO step 25, so we
+cannot measure its gain over SFT alone from those logs.
+
+\section{Conclusion}
+Splitting the product in $a\times b-c$ cut errors from 17 to three
+in 50 validation questions at fixed adapter size and step count.
+GRPO preserved but did not improve our best controlled SFT score.
+Our best selected model solved 416/420 private questions using
+three worked examples and GRPO directly from the frozen base.
+
+\paragraph{Coding assistance.}
+OpenAI GPT and Anthropic Claude assisted with code, and GPT with
+drafting and plots. Only the adapted Qwen model generated predictions.

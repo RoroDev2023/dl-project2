@@ -1,0 +1,159 @@
+\section{Results}
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcrrr@{}}
+\toprule
+Model & Selected & Val. & Public & Private\\
+\midrule
+MLP+QV-350 & Yes & 299 & 177/180 & 416/420\\
+Trace V4-50 & Yes & 299 & \textbf{178/180} & 414/420\\
+\midrule
+SFT+GRPO-400 & No & --- & 177/180 & \textbf{419/420}\\
+\bottomrule
+\end{tabular}
+\caption{Exact matches on validation (300 questions) and Kaggle.
+Only the selected models counted toward the team standing.
+The dash denotes an unavailable validation result.}
+\label{tab:kaggle}
+\end{table}
+
+\subsection{Public and Private Scores}
+MLP+QV-350 earned our official private score of \textbf{0.99047}.
+Trace V4-50 led
+by one question on the public split, but finished two questions
+behind on the private split (0.98571; Table~\ref{tab:kaggle}).
+
+Kaggle also scored SFT+GRPO-400, which we did not select in time.
+It tied MLP+QV-350 on the public split (0.98333) and made just one
+private error (0.99761).
+% TODO: Add per-difficulty validation for MLP+QV-350 and SFT+GRPO-400.
+
+We evaluated Trace V4 every 25 GRPO steps. Step 50 scored
+100/100 easy, 100/100 medium and 99/100 hard, the best of eight
+checkpoints. By step 200 the model missed three hard questions,
+even as mean training reward rose from 1.002 to 1.087 over the
+respective 25-step windows. We submitted step 50.
+
+We also compared the two selected prediction files by question ID.
+They agreed on 590 of 600 questions. Nine of the ten disagreements
+were on $a\times b-c$, even though this form accounted for only
+100 test questions. The remaining disagreement was on a single
+multiplication. Kaggle provided aggregate scores, so we cannot
+assign these disagreements to individual model errors.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/errors.pdf}
+\caption{Validation errors out of 50 for each expression type.
+The first SFT target used one line per operation. The last two
+columns split two-digit products into partial products and differ
+only in how the LoRA budget was allocated. Darker cells indicate
+more errors.}
+\label{fig:errors}
+\end{figure}
+
+\subsection{Which Intermediate Steps Helped?}
+The one-line-per-operation target solved all 50 hard questions
+with parentheses. It missed 17 of the other 50 hard questions
+(Figure~\ref{fig:errors}). Doubling training from 300 to 600 steps
+left accuracy at 94.0\%. We therefore changed what we asked the
+model to write.
+
+We kept the same rank-14 Q/V adapter configuration and training
+schedule but split each two-digit multiplier into its tens and
+ones digits. Mean completion length rose from 23.7 to 29.6 tokens.
+The new model corrected 15 validation answers and lost one. This
+net gain of 14 came entirely from the hard split.
+
+Keeping these targets and spreading the same 946,176 parameters
+across all four attention projections corrected three more answers
+without losing any. This smaller gain, from 296 to 299 correct,
+was measured at a single seed. In contrast, the same two adapter
+placements trained with GRPO from the base model had tied at
+47.7\%. The benefit of changing placement depended on the
+training setup.
+
+\begin{figure*}[t]
+\centering
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lll@{}}
+\toprule
+\textbf{One line per operation} & \textbf{Partial products: success} & \textbf{Partial products: failure}\\
+$59\times72-55$ & $59\times72-55$ & $57\times79-22$\\
+\midrule
+\texttt{59 * 72 = \textbf{4168}} & \texttt{59 * 7 = 413} & \texttt{57 * 7 = \textbf{409}}\\
+\texttt{4168 - 55 = 4113} & \texttt{413 * 10 = 4130} & \texttt{409 * 10 = 4090}\\
+\texttt{FINAL: 4113} & \texttt{59 * 2 = 118} & \texttt{57 * 9 = 513}\\
+& \texttt{4130 + 118 = 4248} & \texttt{4090 + 513 = 4603}\\
+& \texttt{4248 - 55 = 4193} & \texttt{4603 - 22 = 4581}\\
+& \texttt{FINAL: 4193} & \texttt{FINAL: 4581}\\
+\midrule
+Gold: 4193 & Gold: 4193 & Gold: 4481\\
+\bottomrule
+\end{tabular*}
+\caption{Greedy validation outputs. Left and center: two rank-14
+SFT models on the same input. Right: the sole remaining error after
+rank-7 SFT and $G=4$ GRPO. Bold marks the first incorrect intermediate
+value. In both failures the later steps are consistent with that mistake.}
+\label{fig:traces}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Model & Easy & Med. & Hard & Overall\\
+\midrule
+Frozen model & 94 & 41 & 3 & 46.0\\
+Starter-style GRPO & 96 & 44 & 3 & 47.7\\
+\midrule
+One-line SFT, Q/V & 100 & 99 & 83 & 94.0\\
+Split SFT, Q/V & 100 & 99 & 97 & 98.7\\
+Split SFT, all attn. & 100 & 100 & 99 & 99.7\\
+\quad + GRPO, $G=8$ & 100 & 100 & 98 & 99.3\\
+\quad + GRPO, $G=4$ & 100 & 100 & 99 & 99.7\\
+\bottomrule
+\end{tabular}
+\caption{Validation accuracy (\%) in the separate trace-SFT study.
+The last two rows start from the same all-attention SFT checkpoint.}
+\label{tab:trace}
+\end{table}
+
+\subsection{What Changed After Supervised Training?}
+We tested the near-miss subset first on the rank-14 partial-product
+model. At 150 GRPO steps, $G=8$ and a learning rate of
+$5\times10^{-6}$, uniform sampling gave 294 correct answers.
+Restricting sampling to the subset raised this to 296 and reduced
+the fraction of groups with identical rewards from 76.0\% to
+53.3\%. Yet SFT alone had also scored 296. Comparing predictions
+revealed a swap: GRPO fixed one final subtraction and broke another.
+
+We then tried two changes to the prompt with this same rank-14
+checkpoint. Asking for the single-digit factor first reduced the
+score from 296 to 233 correct. Asking the model to check the units
+digit of every intermediate result reduced it to 158. Both instructions
+changed the format the model had practiced. We retained the original
+stepwise prompt for the group-size experiment.
+
+For the rank-7 adapter, $G=4$ matched SFT on every validation
+prediction (Table~\ref{tab:trace}). The $G=8$ run missed one additional
+hard question. Equal sampling budgets did not imply equal training
+times: on an NVIDIA L4, supervised fine-tuning took 102 seconds,
+followed by 414 seconds for $G=4$ or 320 seconds for $G=8$.
+
+Larger groups more often contained different rewards
+(Figure~\ref{fig:reward}). Smaller groups yielded more such groups
+in total: 55 of 150 for $G=4$, compared with 38 of 75 for $G=8$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/reward.pdf}
+\caption{Training reward and the fraction of groups with identical
+rewards in the two GRPO runs. Each point summarizes five updates
+(40 completions). Even at high mean reward, many groups gave no
+reward-based policy gradient.}
+\label{fig:reward}
+\end{figure}

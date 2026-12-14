@@ -1,0 +1,42 @@
+\section{Introduction}
+On our first evaluation, the frozen Qwen2.5-0.5B-Instruct
+model~\cite{qwenmodel} solved 94 of 100 easy
+questions but only three of 100 hard ones. The starter-style GRPO run
+improved the easy count to 96 and left the hard count at three.
+The gap led us to ask two questions. Could we teach the model to
+write intermediate steps that made harder expressions manageable?
+Once the model could do that reliably, how often would sampled
+answers still differ enough for GRPO to learn from them?
+
+Consider $59\times72-55$. Writing a line for each operation leaves
+the hardest step, the two-digit product, intact. Writing the two
+partial products separately gives the model smaller calculations
+whose results it can reuse. This is the idea behind using generated
+text as a scratchpad~\cite{nye2021scratchpads}. We tested two ways
+to teach that behavior: show examples in the prompt, or train the
+adapter to generate the intermediate lines. The distinction matters
+because the reward checks the final answer, without telling the model
+which intermediate step went wrong.
+
+\section{Evaluation Protocol}
+The course provided 1,800 training questions, 300 validation questions,
+and 600 test questions. We scored exact integer matches, with 100
+validation questions at each difficulty. Each submission used one
+greedy completion of at most 128 new tokens per expression, a fixed
+prompt template, and a fixed parser for the \texttt{FINAL:} answer.
+Kaggle revealed scores on 180 public questions before selection and
+on the remaining 420 private questions afterward.
+
+Each difficulty had two equally frequent expression types. Easy
+questions asked for a sum or difference. Medium questions required
+a product or an addition with multiplication taking precedence.
+Hard questions were either $(a-b)\times c$ or $a\times b-c$.
+We break down errors by expression type after generation. Only the
+expression itself varied in the prompt; neither the row identifier
+nor the difficulty was an input.
+
+The three Kaggle models used a repetition penalty of 1.0.
+Our separate controlled experiments kept the default of 1.1.
+Replaying the eight-sample checkpoint from that study with only
+the penalty changed to 1.0 lost two correct validation answers
+and gained none.
