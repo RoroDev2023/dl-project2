@@ -43,9 +43,16 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--base", default=BASE_MODEL, help=argparse.SUPPRESS)  # testing only
     ap.add_argument("--show_errors", type=int, default=8)
+    ap.add_argument("--skip_exemplars", action="store_true",
+                    help="drop the train rows shown inside this prompt (for fair prompt screening on train)")
     args = ap.parse_args()
 
     rows = load_split(args.split)
+    if args.skip_exemplars:
+        from prompts import exemplar_ids
+        ex = exemplar_ids(args.prompt)
+        rows = [r for r in rows if r["id"] not in ex]
+        print(f"skipping {len(ex)} exemplar rows -> {len(rows)} rows")
     if args.limit:
         rows = rows[:args.limit]
     tag = Path(args.adapter).name if args.adapter else "base"

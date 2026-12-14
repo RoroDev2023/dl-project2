@@ -11,11 +11,14 @@ import json
 import os
 import sys
 
+# reference runs live in the MAIN checkout; agent worktrees elsewhere still find them
+MAIN = os.environ.get("DLP2_MAIN", "/scratch/ra3716/dl-project2")
+MAIN = MAIN if os.path.isdir(f"{MAIN}/runs") else "."
 REFS = {  # name: (val summary, train summary) of already-evaluated bf16 references
-    "A-400 bf16 (current best)": ("runs/sweep_A_attn7/eval/checkpoint-400/summary.json",
-                                  "runs/sweep_A_attn7/eval_train/checkpoint-400/summary.json"),
-    "B-400 bf16": ("runs/sweep_B_g16/eval/checkpoint-400/summary.json",
-                   "runs/sweep_B_g16/eval_train/checkpoint-400/summary.json"),
+    "A-400 bf16 (current best)": (f"{MAIN}/runs/sweep_A_attn7/eval/checkpoint-400/summary.json",
+                                  f"{MAIN}/runs/sweep_A_attn7/eval_train/checkpoint-400/summary.json"),
+    "B-400 bf16": (f"{MAIN}/runs/sweep_B_g16/eval/checkpoint-400/summary.json",
+                   f"{MAIN}/runs/sweep_B_g16/eval_train/checkpoint-400/summary.json"),
 }
 
 
@@ -32,7 +35,10 @@ def main():
     for d in sorted(glob.glob(f"{root}/*/")):
         n = os.path.basename(d.rstrip("/"))
         rows[n] = (f"{d}val/summary.json", f"{d}train/summary.json")
-    for run in sorted(glob.glob("runs/t2_*") + glob.glob("runs/t3_*")):                      # tier-2 training runs
+    for run in sorted(set(glob.glob("runs/t[0-9]_*") + glob.glob("runs/*_*/")) ):
+        run = run.rstrip("/")
+        if not glob.glob(f"{run}/eval/checkpoint-*"):
+            continue                      # tier-2 training runs
         for v in sorted(glob.glob(f"{run}/eval/checkpoint-*/summary.json"),
                         key=lambda p: int(p.split("-")[-1].split("/")[0])):
             ck = v.split("/")[-2]

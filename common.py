@@ -69,6 +69,50 @@ def has_trailing_text(text: str) -> bool:
     rest = text[idx:].split("\n", 1)
     return len(rest) > 1 and rest[1].strip() != ""
 
+# ---------------------------------------------------------------- comparison annotation
+# "6992 - 36 (92 >= 36) = 6956": the model writes the last-two-digit comparison before the result.
+CMP_RE = re.compile(r"\s*\((\d+) (>=|<) (\d+)\)")
+
+
+def strip_cmp(text: str) -> str:
+    """Remove '(92 >= 36)' annotations so the arithmetic can be checked / parsed as before."""
+    return CMP_RE.sub("", text)
+
+
+def cmp_ok(line: str):
+    """None if no annotation; else True/False: is '(l2 op c)' consistent with 'X - c' on this line?"""
+    m = CMP_RE.search(line)
+    if not m:
+        return None
+    l2, op, c = int(m.group(1)), m.group(2), int(m.group(3))
+    lhs = strip_cmp(line).split("=")[0]
+    mm = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", lhs)
+    if not mm:
+        return False
+    X, cc = int(mm.group(1)), int(mm.group(2))
+    return l2 == X % 100 and c == cc and ((l2 >= c) == (op == ">="))
+
+# ---------------------------------------------------------------- reversed-digit annotation
+# "6992 - 36 = ~6596 = 6956": digits from the ones place up (carry/borrow order), then the result.
+REV_RE = re.compile(r"\s*=\s*~(\d+)")
+
+
+def strip_rev(text: str) -> str:
+    return REV_RE.sub("", text)
+
+
+def rev_ok(line: str):
+    """None if no '~digits'; else True/False: do the reversed digits flip into the next result?"""
+    ms = list(re.finditer(r"~(\d+)\s*=\s*(-?\d+)", line))
+    if not ms:
+        return None if "~" not in line else False
+    return all(m.group(1)[::-1] == m.group(2) for m in ms)
+
+
+def clean_line(line: str) -> str:
+    """Remove all annotations (comparisons, reversed digits) -> plain 'a op b = c' arithmetic."""
+    return strip_cmp(strip_rev(line))
+
 # ---------------------------------------------------------------- rewards
 # Each reward fn follows TRL's signature: f(prompts, completions, **kwargs) -> list[float]
 # TRL sums all reward functions (optionally weighted) and logs each one separately.
@@ -126,7 +170,7 @@ def make_length_penalty(max_len: int = MAX_NEW_TOKENS, soft_len: int = 96,
     return reward_length
 
 
-def build_reward_funcs(name: str) -> list:
+def build_reward_funcs(name: str, soft_len: int = 96) -> list:
     """Reward variants for ablations.
 
     starter : 1.0 correct / 0.1 formatted-but-wrong / 0.0 otherwise (course baseline)
@@ -138,7 +182,7 @@ def build_reward_funcs(name: str) -> list:
     if name == "binary":
         return [reward_correct]
     if name == "shaped":
-        return [reward_correct, reward_format, make_length_penalty()]
+        return [reward_correct, reward_format, make_length_penalty(soft_len=soft_len)]
     raise ValueError(f"unknown reward '{name}'")
 
 # ---------------------------------------------------------------- scoring
@@ -195,6 +239,7 @@ LORA_PRESETS = {
     "attn_r7":        dict(r=7, targets=ATTN,                 ranks={},                         expect=946_176),
     "mlp_r2":         dict(r=2, targets=MLP,                  ranks={},                         expect=829_440),
     "mlp_r2_qv_r1":   dict(r=2, targets=MLP + ["q_proj", "v_proj"], ranks={"q_proj": 1, "v_proj": 1}, expect=897_024),
+    "mlp_r2_qv_r2":   dict(r=2, targets=MLP + ["q_proj", "v_proj"], ranks={},                  expect=964_608),
     "attn_r3_mlp_r1": dict(r=1, targets=ATTN + MLP,           ranks={m: 3 for m in ATTN},       expect=820_224),
     "all_r1":         dict(r=1, targets=ATTN + MLP,           ranks={},                         expect=549_888),
 }

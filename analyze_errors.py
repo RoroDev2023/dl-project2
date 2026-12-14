@@ -14,6 +14,7 @@ For each wrong completion, finds the FIRST line whose arithmetic is false and la
   no_slip      every line is true but final answer wrong (wrong plan / skipped step)
 """
 import csv
+from common import cmp_ok, strip_cmp, rev_ok, clean_line
 import re
 import sys
 from collections import Counter
@@ -32,6 +33,11 @@ def ev(expr):
 
 
 def classify_line(line, question):
+    if cmp_ok(line) is False:
+        return "compare"
+    if rev_ok(line) is False:
+        return "flip"
+    line = clean_line(line)
     parts = [p.strip() for p in line.split("=")]
     if len(parts) < 2:
         return None

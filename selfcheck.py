@@ -9,7 +9,7 @@ python selfcheck.py
 """
 import re
 
-from common import (LORA_PRESETS, PARAM_CAP, build_lora_config, build_reward_funcs, load_split,
+from common import (cmp_ok, strip_cmp, rev_ok, clean_line, LORA_PRESETS, PARAM_CAP, build_lora_config, build_reward_funcs, load_split,
                     parse_final, reward_correct, reward_format, make_length_penalty)
 from prompts import FEWSHOT_FULL, FEWSHOT_LITE, FEWSHOT_SPLIT, FEWSHOT_SPLIT3X, FEWSHOT_SPLIT3S, PROMPTS, build_messages
 
@@ -24,6 +24,16 @@ def check_exemplars():
                 parts = [p.strip() for p in line.split("=")]
                 vals = [eval(p, {"__builtins__": {}}) for p in parts]   # test-time check only
                 assert len(set(vals)) == 1, (rid, line, vals)
+    from prompts import EXEMPLAR_SETS
+    for name, (_, shots) in EXEMPLAR_SETS.items():
+        for rid, expr, trace in shots:
+            assert rid in train and train[rid]["expression"] == expr, (name, rid)
+            assert parse_final(trace) == train[rid]["answer"], (name, rid)
+            for line in trace.splitlines()[:-1]:
+                assert cmp_ok(line) in (None, True), (name, rid, "bad comparison", line)
+                assert rev_ok(line) in (None, True), (name, rid, "bad reversal", line)
+                vals = [eval(p.strip(), {"__builtins__": {}}) for p in clean_line(line).split("=")]
+                assert len(set(vals)) == 1, (name, rid, line)
     print("ok  exemplars: from train, all steps correct")
 
 
@@ -53,6 +63,13 @@ def check_parser_rewards():
     assert reward_correct(None, conv, [7]) == [1.0]
     for name in ("starter", "binary", "shaped"):
         build_reward_funcs(name)
+    assert cmp_ok("6992 - 36 (92 >= 36) = 6956") is True and cmp_ok("2236 - 32 (36 < 32) = 2104") is False
+    assert cmp_ok("1925 - 25 (25 >= 25) = 1900") is True and cmp_ok("4964 - 66 (64 < 66) = 4898") is True
+    assert strip_cmp("6992 - 36 (92 >= 36) = 6956") == "6992 - 36 = 6956"
+    assert rev_ok("6992 - 36 = ~6596 = 6956") is True and rev_ok("76 * 90 = ~0486 = 6480") is False
+    assert clean_line("76 * 90 = ~0486 = 6840") == "76 * 90 = 6840"
+    assert parse_final("6992 - 36 = ~6596 = 6956\nFINAL: 6956") == 6956
+    assert parse_final("6992 - 36 (92 >= 36) = 6956\nFINAL: 6956") == 6956
     print("ok  parser + rewards")
 
 

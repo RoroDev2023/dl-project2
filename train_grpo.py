@@ -54,6 +54,7 @@ def parse_args():
     ap.add_argument("--epsilon", type=float, default=0.2)
     ap.add_argument("--epsilon_high", type=float, default=None, help="DAPO clip-higher, e.g. 0.28")
     ap.add_argument("--max_completion_length", type=int, default=MAX_NEW_TOKENS)
+    ap.add_argument("--soft_len", type=int, default=96, help="'shaped' reward: length penalty starts here")
     ap.add_argument("--mask_truncated", action="store_true", help="drop truncated completions from the loss")
     # optimisation
     ap.add_argument("--lr", type=float, default=5e-5)
@@ -154,7 +155,7 @@ def main():
         log_completions=True, num_completions_to_print=2,
     )
 
-    trainer = GRPOTrainer(model=model, reward_funcs=build_reward_funcs(a.reward), args=cfg,
+    trainer = GRPOTrainer(model=model, reward_funcs=build_reward_funcs(a.reward, a.soft_len), args=cfg,
                           train_dataset=ds, processing_class=tok,
                           callbacks=[LogToFile(out / "log.jsonl")])
 
