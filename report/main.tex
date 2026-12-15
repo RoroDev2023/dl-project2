@@ -25,16 +25,18 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-We adapted Qwen2.5-0.5B-Instruct to solve integer arithmetic problems
-with fewer than one million trainable parameters. Our best selected
-model used three worked examples in the prompt and group relative
-policy optimization (GRPO) without supervised fine-tuning. It solved
-416 of 420 private test questions (99.05\%). A later model with a
-supervised warm start tied it on the public split and solved 419
-private questions (99.76\%), but was not selected for the competition.
-For our second selection, GRPO raised validation accuracy from
-298 to 299 correct out of 300. In a separate group-size experiment,
-GRPO matched or fell one answer short of its 299-answer warm start.
+Our best submission solved 419 of 420 private test questions
+(99.76\%) using Qwen2.5-0.5B-Instruct and 946,176 trainable
+parameters. We trained rank-7 attention adapters on worked solutions,
+then used group relative policy optimization (GRPO) to reward exact
+integer answers. GRPO raised validation accuracy from 295/300 to
+298/300, with all three additional answers on hard questions.
+In a controlled experiment, splitting two-digit multiplication into
+partial products reduced errors from 17 to three on 50 problems
+of the form $a\times b-c$. The choice of intermediate steps mattered
+more than doubling the number of supervised updates. We compare
+three submissions and explain why the model with the best private
+score did not lead on validation or the public split.
 \end{abstract}
 
 \input{sections/01_intro}

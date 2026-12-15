@@ -1,6 +1,6 @@
 PYTHON ?= python3
 LATEXMK = latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error
-PLOTS = figures/reward.pdf figures/sampling.pdf figures/errors.pdf
+PLOTS = figures/reward.pdf figures/sampling.pdf figures/errors.pdf figures/split3.pdf
 
 .PHONY: all figures clean rebuild watch
 all: main.pdf

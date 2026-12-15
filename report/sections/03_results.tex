@@ -1,36 +1,41 @@
 \section{Results}
-\begin{table}[t]
-\centering
-\small
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lcrrr@{}}
-\toprule
-Model & Selected & Val. & Public & Private\\
-\midrule
-MLP+QV-350 & Yes & 299 & 177/180 & 416/420\\
-Trace V4-50 & Yes & 299 & \textbf{178/180} & 414/420\\
-\midrule
-SFT+GRPO-400 & No & 298 & 177/180 & \textbf{419/420}\\
-\bottomrule
-\end{tabular}
-\caption{Exact matches on validation (300 questions) and Kaggle.
-Only the selected models counted toward the team standing.}
-\label{tab:kaggle}
-\end{table}
+\subsection{Validation, Public and Private Scores}
+SFT+GRPO-400 made one error on the private split, scoring
+\textbf{0.99761} (Table~\ref{tab:kaggle}). On the public split
+it tied MLP+QV-350 at 0.98333, one question behind Trace V4-50
+(0.98888). MLP+QV-350 and Trace V4-50 each solved 299 validation
+questions but scored 0.99047 and 0.98571 privately.
 
-\subsection{Public and Private Scores}
-MLP+QV-350 earned our official private score of \textbf{0.99047}.
-Trace V4-50 led by one question on the public split but finished two questions
-behind on the private split (0.98571; Table~\ref{tab:kaggle}).
+\paragraph{Submission selection.}
+Our best run reached Kaggle before the deadline as submission
+59845400. A filename mix-up left MLP+QV-350 and Trace V4-50
+marked as final instead. This explains why the team leaderboard
+shows 0.99047. We shared the submission details with course staff
+and report SFT+GRPO-400 as our best result.
 
-Kaggle also scored SFT+GRPO-400, which we did not select in time.
-It tied MLP+QV-350 on the public split (0.98333) and made just one
-private error (0.99761).
-On validation, MLP+QV-350 solved 299/300 (easy 100/100, medium 100/100,
-hard 99/100) and SFT+GRPO-400 solved 298/300 (100/100, 100/100, 98/100).
-Its supervised starting point alone solved 295/300 (hard 95/100). Both
-models missed \texttt{57 * 79 - 22}; SFT+GRPO-400 also missed
-\texttt{78 * 97 - 68}.
+One question accounted for the entire public lead of Trace V4-50
+(0.56 percentage points). The validation gap was also a single
+question. Neither split identified the strongest private result.
+
+All three models agreed on 586 of 600 test answers. Twelve of
+the 14 disagreements involved $a\times b-c$, a form that made up
+only one sixth of the test set. The other two involved a single
+product and a parenthesized difference. These are disagreements,
+not labeled errors: Kaggle only provided aggregate scores.
+
+\subsection{How Much Did GRPO Add?}
+On the best submission, GRPO raised validation accuracy from
+98.33\% to 99.33\%. All three additional correct answers came
+from the hard split. This gain occurred even though most sampled
+groups supplied no reward gradient. Across 400 updates, just
+177 of 6,400 groups had unequal rewards, compared with 398
+for MLP+QV-350 over its full training run.
+
+In the first 25 updates, mean reward was 0.985 after SFT and
+0.878 without it (Figure~\ref{fig:split3}). The fraction of groups
+with identical rewards was 95\% versus 62\%. The reward gap
+narrowed as the GRPO-only model improved, without a shift
+toward short, answer-only completions.
 
 Trace V4 scored 298/300 after SFT alone. Easy and medium
 scores stayed at 100/100 each. Hard accuracy rose from 98/100
@@ -38,13 +43,6 @@ to 99/100 at GRPO step 50, the best of eight checkpoints evaluated
 every 25 steps. We submitted that checkpoint (299/300).
 By step 200, hard accuracy fell to 97/100 even as mean reward
 rose from 1.002 to 1.087 over the respective 25-step windows.
-
-We also compared the two selected prediction files by question ID.
-They agreed on 590 of 600 questions. Nine of the ten disagreements
-were on $a\times b-c$, even though this form accounted for only
-100 test questions. The remaining disagreement was on a single
-multiplication. Kaggle provided aggregate scores, so we cannot
-assign these disagreements to individual model errors.
 
 \begin{figure}[t]
 \centering
@@ -110,9 +108,6 @@ value. In both failures the later steps are consistent with that mistake.}
 \toprule
 Model & Easy & Med. & Hard & Overall\\
 \midrule
-Frozen model & 94 & 41 & 3 & 46.0\\
-Starter-style GRPO & 96 & 44 & 3 & 47.7\\
-\midrule
 One-line SFT, Q/V & 100 & 99 & 83 & 94.0\\
 Split SFT, Q/V & 100 & 99 & 97 & 98.7\\
 Split SFT, all attn. & 100 & 100 & 99 & 99.7\\
@@ -125,7 +120,7 @@ The last two rows start from the same all-attention SFT checkpoint.}
 \label{tab:trace}
 \end{table}
 
-\subsection{What Changed After Supervised Training?}
+\subsection{Filtering and Group Size}
 We tested the near-miss subset first on the rank-14 partial-product
 model. At 150 GRPO steps, $G=8$ and a learning rate of
 $5\times10^{-6}$, uniform sampling gave 294 correct answers.

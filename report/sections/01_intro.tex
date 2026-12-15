@@ -12,11 +12,11 @@ Consider $59\times72-55$. Writing a line for each operation leaves
 the hardest step, the two-digit product, intact. Writing the two
 partial products separately gives the model smaller calculations
 whose results it can reuse. This is the idea behind using generated
-text as a scratchpad~\cite{nye2021scratchpads}. We tested two ways
-to teach that behavior: show examples in the prompt, or train the
-adapter to generate the intermediate lines. The distinction matters
-because the reward checks the final answer, without telling the model
-which intermediate step went wrong.
+text as a scratchpad~\cite{nye2021scratchpads}. We showed examples
+in the prompt, trained adapters to generate the intermediate lines,
+and combined both approaches. The distinction matters because the
+reward checks the final answer without identifying which step went
+wrong.
 
 \section{Evaluation Protocol}
 The course provided 1,800 training questions, 300 validation questions,
@@ -25,7 +25,8 @@ validation questions at each difficulty. Each submission used one
 greedy completion of at most 128 new tokens per expression, a fixed
 prompt template, and a fixed parser for the \texttt{FINAL:} answer.
 Kaggle revealed scores on 180 public questions before selection and
-on the remaining 420 private questions afterward.
+on the remaining 420 private questions afterward. We use ``best''
+to mean the highest private accuracy among our on-time submissions.
 
 Each difficulty had two equally frequent expression types. Easy
 questions asked for a sum or difference. Medium questions required

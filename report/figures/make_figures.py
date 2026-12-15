@@ -1,4 +1,4 @@
-"""Build the paper's figures from the archived counts and five-step logs."""
+"""Build the paper's figures from the archived counts and training logs."""
 import csv
 from pathlib import Path
 
@@ -11,6 +11,27 @@ from matplotlib.ticker import PercentFormatter
 
 ROOT = Path(__file__).resolve().parents[1]
 plt.rcParams.update({"font.size": 8, "font.family": "serif", "pdf.fonttype": 42})
+
+with (ROOT / "data" / "split3.csv").open() as source:
+    windows = list(csv.DictReader(source))
+steps = [int(row["step"]) for row in windows]
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.05))
+fig.subplots_adjust(left=0.05, right=0.98, bottom=0.24, top=0.77, wspace=0.32)
+for ax, metric, title in zip(axes, ("reward", "zero", "length"),
+                             ("Mean reward", "Identical-reward groups", "Mean completion tokens")):
+    for key, label, color, style in (("sft", "SFT+GRPO-400", "#126587", "o-"),
+                                     ("mlp", "MLP+QV-350", "#b04719", "s--")):
+        ax.plot(steps, [float(row[f"{key}_{metric}"]) for row in windows],
+                style, label=label, color=color, lw=1.1, ms=3, markerfacecolor="white")
+    ax.set_title(title, fontsize=9)
+    ax.set(xticks=[25, 100, 200, 300, 400], xlabel="GRPO step")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", alpha=0.3)
+axes[1].yaxis.set_major_formatter(PercentFormatter(1))
+fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=2, frameon=False)
+fig.savefig(ROOT / "figures" / "split3.pdf")
+plt.close(fig)
+
 fig, axes = plt.subplots(2, 1, figsize=(3.35, 3.05), sharex=True, layout="constrained")
 for group, color, style in [(4, "#126587", "o-"), (8, "#b04719", "s--")]:
     with (ROOT / "data" / f"g{group}.csv").open() as source:

@@ -16,8 +16,8 @@ mean $\bar R$, and group standard deviation $s_R$, the advantage is
   A_i = (R_i-\bar R)/(s_R+\epsilon).
 \]
 The group mean serves as a baseline instead of a separately trained
-critic. The update favors above-average completions while clipping
-the change in their probability ratio relative to the sampling policy.
+critic. The objective favors above-average completions and clips
+the probability ratio relative to the policy that sampled them.
 If every reward is identical, all advantages are zero. A group with
 no correct samples can still provide a formatting signal if some
 answers parse and others do not.
@@ -29,7 +29,7 @@ TRL trainer~\cite{trlgrpo}: rank 8 on Q/V (540,672 parameters),
 a 64-token training cap, and KL coefficient 0.02. The frozen and
 starter evaluations used the same prompt, which made showing work
 optional. Mean completion length was just 6.9 tokens before training
-and 6.7 afterward.
+and 6.7 afterward. The starter run took 5.2 minutes on an NVIDIA L4.
 
 \begin{figure}[t]
 \centering
@@ -53,26 +53,41 @@ questions the model could sometimes solve, but it excluded most
 of the very questions we wanted it to learn.
 
 \subsection{Three Models Evaluated on Kaggle}
-\paragraph{MLP+QV-350.}
-We used a prompt called \texttt{split3}. Three fixed
+\paragraph{SFT+GRPO-400.}
+Our best submission used the \texttt{split3} prompt. Three fixed
 training examples illustrated subtraction, order of operations, and
 two-digit multiplication. For the last example, the prompt showed
 how to write $76\times92$ as $76\times90+76\times2$. The model
 generated the intermediate steps itself at inference.
 
-We applied rank-2 LoRA to the gate, up and down projections in the
-feed-forward layers and to the attention query and value projections
-($\alpha=4$, 964,608 trainable parameters). We trained directly with
-GRPO on all 1,800 questions, sampling eight completions per prompt
-at temperature 1.0. The reward assigned 1 for a correct answer, 0.1
-for a parseable wrong answer, and 0 for a missing answer, with
-penalties for exceeding 96 tokens, truncation without an answer,
-and text after the final line. The 400-step run used seed 42,
-a learning rate of $5\times10^{-5}$ and no KL penalty. It took
-about 36 minutes on one NVIDIA A100. We submitted checkpoint 350.
+For supervised fine-tuning (SFT), we wrote a script to decompose
+the 1,800 training expressions in the same style. We checked the
+intermediate equalities and required the final integer to match the
+provided label. We trained rank-7 adapters on all four attention
+projections ($\alpha=14$, 946,176 parameters) for two epochs with
+batch size 16, learning rate $10^{-4}$ and loss only on the completion.
+
+We continued training the same adapter with GRPO on all 1,800
+questions. Each update sampled eight completions per prompt for
+16 prompt draws at temperature 1.0. The reward assigned 1 for a
+correct answer, 0.1 for a parseable wrong answer and 0 otherwise.
+A length penalty grew linearly from zero at 96 tokens to 0.2 at
+128. We deducted another 0.2 for reaching the cap without an
+answer and 0.05 for text after the final line. We used seed 42,
+a learning rate of $5\times10^{-5}$ and no KL penalty. On one
+NVIDIA A100 80\,GB at NYU, SFT took 0.8 minutes and 400 GRPO
+steps took 28.6 minutes. We submitted checkpoint 400.
+
+\paragraph{MLP+QV-350.}
+This run used the same prompt, training questions and GRPO
+settings but started without SFT. We allocated rank 2 to the
+gate, up and down projections in the feed-forward layers and to
+attention queries and values ($\alpha=4$, 964,608 parameters).
+The full 400-step run took 33.4 minutes on an A100 80\,GB.
+We submitted checkpoint 350.
 
 \paragraph{Trace V4-50.}
-We compared four supervised fine-tuning (SFT) recipes by six-fold
+We compared four SFT recipes by six-fold
 cross-validation on the training set. Each fold used 1,500 questions
 for fitting and 300 for scoring. With rank 1 on all seven projections,
 three epochs of partial-product traces yielded 30 errors across
@@ -84,40 +99,29 @@ We retrained the three-epoch partial-product recipe on all 1,800
 questions ($\alpha=2$, 549,888 parameters, learning rate $2\times10^{-4}$).
 The \texttt{work\_ex} prompt showed three worked examples. We kept the
 125 questions with at least one error in 16 samples for GRPO.
-GRPO drew 16 completions per prompt at $T=1$, with learning rate
+Each update drew four prompts and 16 completions per prompt.
+We used seed 42, temperature 1.0, learning rate
 $5\times10^{-5}$ and no KL penalty. A parseable answer earned 0.1
 plus 1 if correct. On an A100 40\,GB, SFT took 90 seconds and
 the full 200-step GRPO run took 1,751 seconds.
 
-\paragraph{SFT+GRPO-400.}
-This run paired the three examples with a supervised warm start.
-The training scripts specify two epochs of SFT at a learning
-rate of $10^{-4}$ on worked solutions
-for the 1,800 training expressions, followed by 400 steps of GRPO
-with eight completions per prompt. The adapter used rank 7 on all
-four attention projections (946,176 parameters). The GRPO stage
-used the same reward, temperature, learning rate and seed as
-MLP+QV-350. We evaluated the checkpoint at step 400.
-% TODO: Add the cl_sft and cl_sftgrpo_s42 validation logs when available.
+% Queue the full-width comparisons for the next two-column page.
+\input{sections/submission_comparison}
 
 \subsection{Controlled Trace Experiments}
-For these experiments the prompt requested one short line per
-operation and contained no worked examples. We constructed the
-supervised targets from the 1,800 training expressions, checked
-their final answers against the supplied labels, and computed loss
-on the completion tokens. We used 300 steps, a batch size of eight,
-a learning rate of $10^{-4}$ and seed 42. We varied the target
-format first, then the adapter placement.
+Here the prompt requested one line per operation without examples.
+We checked all 1,800 worked solutions against the training labels.
+We varied the trace format and then adapter placement, fixing
+completion-only SFT at 300 steps, batch size eight, learning rate
+$10^{-4}$ and seed 42.
 
 \paragraph{Finding arithmetic mistakes.}
-After SFT, sampling at a higher temperature ($T=1.3$) from the
-rank-14 partial-product adapter gave 1,003 training questions with
-both correct and incorrect samples. For 614 of them, every failure
-was unparseable. We called the other 389 \emph{near misses}: the
-model had produced both a correct answer and a different, parseable
-integer. Of these, 289 were hard questions. We kept all 389 and
-sampled 10\% of the remaining questions within each difficulty,
-rounding down. The resulting 529-question subset included 97 easy,
+With eight samples at $T=1.3$, the rank-14 partial-product model
+gave both correct and incorrect answers on 1,003 training questions.
+For 614, every failure was unparseable. The other 389 were
+\emph{near misses}: the model produced both the correct integer
+and a different integer. We kept these and sampled 10\% of the
+rest within each difficulty, rounding down. This left 97 easy,
 112 medium and 320 hard questions.
 
 \paragraph{Group size at a fixed completion budget.}

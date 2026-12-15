@@ -1,4 +1,11 @@
 \section{Error Analysis}
+All validation errors across the three submissions involved
+$a\times b-c$. SFT+GRPO-400 missed
+$57\times79-22$ and $78\times97-68$. The first was also the
+only miss for MLP+QV-350. The shared error gives us a useful
+case to examine in the separate trace study, where we recorded
+each generated step.
+
 Both failures in Figure~\ref{fig:traces} started with a wrong
 product. On the right, the model wrote 409 instead of 399.
 Multiplying by ten amplified the error to 100, which persisted
@@ -17,11 +24,14 @@ It found both partial products correctly but wrote
 SFT+GRPO-400 solved three more private questions than MLP+QV-350.
 The models differed in adapter placement, rank, and checkpoint step
 as well as initialization. We cannot attribute that difference to
-the supervised warm start alone. In a controlled comparison with the
-same rank-7 attention adapter and GRPO settings, the warm start left
-2--3 training errors at step 400 across three seeds, against 9--11
-across two seeds without it, while validation errors stayed within
-seed noise (mean 2.7 versus 3.5).
+the supervised warm start alone.
+
+We also compared runs that held the rank-7 attention configuration
+and GRPO settings fixed. At step 400, the supervised warm start
+left 2--3 training errors across three seeds, against 9--11 across
+two seeds without it. Mean validation errors were 2.7 and 3.5,
+respectively. With so few seeds, the evidence for better training
+accuracy is clearer than the evidence for better generalization.
 
 Mean training reward was higher for $G=8$ than for $G=4$
 (0.890 versus 0.870), yet the former made one more validation
@@ -33,13 +43,42 @@ Trace V4 gained one hard answer over SFT at its best checkpoint
 but lost one by the final step. Since we selected the checkpoint
 on validation, that small gain may not generalize.
 
+We identified SFT+GRPO-400 as our best submission after Kaggle
+released the private scores. Its 419/420 is the observed result on
+that split. Choosing the highest of three scores after the fact
+can overstate the accuracy we should expect on a fresh test set.
+
+All six expression types occurred in training. Our results measure
+how well the model handles new numbers in familiar expressions.
+They do not establish that it can handle longer chains of operations
+or larger operands. A useful next test would hold out an entire
+expression type and measure whether the model can combine skills it
+learned separately.
+
 \section{Conclusion}
-Splitting the product in $a\times b-c$ cut errors from 17 to three
-in 50 validation questions at fixed adapter size and step count.
-Across the two trace studies, GRPO's best validation gain over
-SFT was one answer.
-Our best selected model solved 416/420 private questions using
-three worked examples and GRPO directly from the frozen base.
+Our best model solved 419 of 420 private questions using
+946,176 trainable parameters. In the controlled trace study,
+splitting a two-digit product cut errors from 17 to three on
+50 validation questions at fixed adapter size and step count.
+The benefit of GRPO depended on the starting point. It added
+three correct validation answers to the two-epoch warm start
+and one to Trace V4 at its best checkpoint. In the group-size
+study, neither setting improved on the 299/300 SFT result.
+
+\paragraph{Reproducibility.}
+The first repository on page one contains the adapter and
+reference file \texttt{sftgrpo\_s42\_400.csv}. To reproduce our
+best submission, run the following from its root on an A100:
+{\small
+\begin{verbatim}
+python evaluate.py --split test \
+  --prompt split3 --dtype bf16 \
+  --adapter final_adapters/sftgrpo_s42_400 \
+  --out runs/repro_sftgrpo_test
+\end{verbatim}
+}
+For validation, use \texttt{--split validation} and a separate output
+directory. Both commands use the same model, prompt and parser.
 
 \paragraph{Coding assistance.}
 OpenAI GPT and Anthropic Claude assisted with code, and GPT with

@@ -1,18 +1,24 @@
 # Team J.P.R. — Project 2 report
 
-## Editing the draft
+## Report and best submission
 
 [main.tex](main.tex) contains the title, authors and abstract. Edit the body
 in [sections/](sections/) and citations in [references.bib](references.bib).
-Search the section files for `TODO` to find the remaining results:
 
-- **MLP+QV-350:** add validation counts by difficulty for checkpoint 350.
-- **SFT+GRPO-400:** add validation overall and by difficulty for both
-  `cl_sft` and `cl_sftgrpo_s42/checkpoint-400`, plus GPU and training times.
+**SFT+GRPO-400** scored 419/420 (0.99761) on the private split. The CSV
+was uploaded on time but omitted from the final Kaggle selection after a
+filename mix-up. The best entry marked final scored 416/420 (0.99047).
 
-Update the [results](sections/03_results.tex) and any related
-[limitations](sections/04_discussion.tex) together. Keep the two selected
-entries distinct from the unselected SFT+GRPO-400 comparison.
+From the repository root, reproduce the best run using the committed adapter:
+
+```bash
+python evaluate.py --split validation --prompt split3 --dtype bf16 --adapter final_adapters/sftgrpo_s42_400 --out runs/repro_sftgrpo_val
+python evaluate.py --split test --prompt split3 --dtype bf16 --adapter final_adapters/sftgrpo_s42_400 --out runs/repro_sftgrpo_test
+```
+
+Compare `runs/repro_sftgrpo_test/submission.csv` with
+[`submissions/sftgrpo_s42_400.csv`](../submissions/sftgrpo_s42_400.csv).
+For the SFT-only evaluation use `final_adapters/sft_split3_2ep` and a separate output directory.
 
 ## Building the PDF
 
@@ -35,26 +41,27 @@ in `results/diagnostics/pass_rates_train_{base,v3_t13_g8}.csv`.
 `data/errors.csv` counts incorrect answers by expression type from
 `results/preds/{base-val,sft-traces-val,sft-v3-val,sft_v3_qkvo_val}.jsonl`.
 The worked examples are validation rows `0279`, `0095` and `0211`.
-The test disagreement counts compare the Trace V4-50 bundle's `submission.csv`
-to [mlpqv2_s42_350.csv](../submissions/mlpqv2_s42_350.csv).
+The test disagreement counts compare all three CSVs by ID, using the Trace V4-50
+bundle's `submission.csv` and the MLP+QV-350 and SFT+GRPO-400 files in `submissions/`.
 
 `data/g4.csv` and `data/g8.csv` are copies of `metrics.csv` from
 `results/runs/grpo_v3_qkvo_near_miss_g4/` and
 `results/runs/grpo_v3_qkvo_near_miss/`, respectively. These are the
 controlled comparison, separate from the Kaggle models below.
 
-| Report label | Kaggle file | ID | Selected |
+| Report label | Kaggle file | ID | Marked final on Kaggle |
 |---|---|---|---|
 | MLP+QV-350 | `sub_mlpqv2_s42_350.csv` | `59795496` | Yes |
 | Trace V4-50 | `submission.csv` | `59782921` | Yes |
 | SFT+GRPO-400 | `sftgrpo_s42_400.csv` | `59845400` | No |
 
-The [training repo at 0dfde08](https://github.com/RoroDev2023/dl-project2/tree/0dfde08)
-contains the MLP+QV-350 adapter and `scripts/final_mlp.sbatch`. The later
-run corresponds to `scripts/cl_job5_sft.sbatch`, `scripts/cl_job6_sft_grpo.sbatch`
-and `scripts/_cl_common.sh` (`cl_sftgrpo_s42/checkpoint-400`); its adapter
-and evaluation logs are absent from that revision. The A-400
-CSV differs from Kaggle `59782921` on 10 of 600 IDs.
+The `split3` experiments use `scripts/final_mlp.sbatch` (MLP+QV-350)
+and `scripts/cl_job5_sft.sbatch`, `scripts/cl_job6_sft_grpo.sbatch` and
+`scripts/_cl_common.sh` (SFT+GRPO-400). [Training curves](data/split3.csv)
+are non-overlapping 25-update means of `reward`, `frac_reward_zero_std`
+and `completions/mean_length` from `handoff/cl_sftgrpo_s42_log.jsonl` and
+`handoff/t4_mlpqv2_s42_log.jsonl`. Both logs cover the full 400 steps.
+Times and validation counts come from `handoff/SUMMARY.md`.
 
 `final_bundle.zip` identifies `59782921` as `V4_trace_e3`, `work_ex`,
 checkpoint 50. Its CSV and the Kaggle download are byte-identical (SHA-256
@@ -72,6 +79,3 @@ including the checkpoint step. No GRPO metrics exist at step 0.
 [Cross-validation errors](data/v4_cv.csv) are `300 - errors.correct` for
 each `CV_<recipe>_f0` through `f5` in `results.json`. Those folds use only
 training questions and are distinct from the 300-question validation set.
-
-Before uploading, verify the public code links and check that the PDF is
-at most eight pages including references.
