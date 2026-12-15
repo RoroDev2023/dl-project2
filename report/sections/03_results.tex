@@ -21,8 +21,7 @@ The dash denotes an unavailable validation result.}
 
 \subsection{Public and Private Scores}
 MLP+QV-350 earned our official private score of \textbf{0.99047}.
-Trace V4-50 led
-by one question on the public split, but finished two questions
+Trace V4-50 led by one question on the public split but finished two questions
 behind on the private split (0.98571; Table~\ref{tab:kaggle}).
 
 Kaggle also scored SFT+GRPO-400, which we did not select in time.
@@ -30,11 +29,12 @@ It tied MLP+QV-350 on the public split (0.98333) and made just one
 private error (0.99761).
 % TODO: Add per-difficulty validation for MLP+QV-350 and SFT+GRPO-400.
 
-We evaluated Trace V4 every 25 GRPO steps. Step 50 scored
-100/100 easy, 100/100 medium and 99/100 hard, the best of eight
-checkpoints. By step 200 the model missed three hard questions,
-even as mean training reward rose from 1.002 to 1.087 over the
-respective 25-step windows. We submitted step 50.
+Trace V4 scored 298/300 after SFT alone. Easy and medium
+scores stayed at 100/100 each. Hard accuracy rose from 98/100
+to 99/100 at GRPO step 50, the best of eight checkpoints evaluated
+every 25 steps. We submitted that checkpoint (299/300).
+By step 200, hard accuracy fell to 97/100 even as mean reward
+rose from 1.002 to 1.087 over the respective 25-step windows.
 
 We also compared the two selected prediction files by question ID.
 They agreed on 590 of 600 questions. Nine of the ten disagreements
@@ -131,12 +131,10 @@ the fraction of groups with identical rewards from 76.0\% to
 53.3\%. Yet SFT alone had also scored 296. Comparing predictions
 revealed a swap: GRPO fixed one final subtraction and broke another.
 
-We then tried two changes to the prompt with this same rank-14
-checkpoint. Asking for the single-digit factor first reduced the
-score from 296 to 233 correct. Asking the model to check the units
-digit of every intermediate result reduced it to 158. Both instructions
-changed the format the model had practiced. We retained the original
-stepwise prompt for the group-size experiment.
+Changing only the rank-14 checkpoint's prompt to request the
+single-digit factor first dropped its score to 233/300. Asking
+instead for a units-digit check at each step gave 158/300.
+We retained the original prompt.
 
 For the rank-7 adapter, $G=4$ matched SFT on every validation
 prediction (Table~\ref{tab:trace}). The $G=8$ run missed one additional

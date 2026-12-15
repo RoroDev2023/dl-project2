@@ -1,0 +1,5 @@
+recipe,f0,f1,f2,f3,f4,f5,total_errors
+trace_e3,4,10,5,7,1,3,30
+fine_e3,8,10,8,12,8,5,51
+fine_e5,9,5,5,11,3,5,38
+fine_e5_mlp2,10,4,7,11,3,3,38

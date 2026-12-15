@@ -72,17 +72,22 @@ a learning rate of $5\times10^{-5}$ and no KL penalty. It took
 about 36 minutes on one NVIDIA A100. We submitted checkpoint 350.
 
 \paragraph{Trace V4-50.}
-Our second selection used rank 1 on all seven attention and
-feed-forward projections ($\alpha=2$, 549,888 parameters).
-We ran three epochs of supervised fine-tuning (SFT) on worked
-solutions at $2\times10^{-4}$. The \texttt{work\_ex} prompt showed
-three examples with partial products. We kept the 125 training
-questions on which at least one of 16 samples was wrong.
+We compared four supervised fine-tuning (SFT) recipes by six-fold
+cross-validation on the training set. Each fold used 1,500 questions
+for fitting and 300 for scoring. With rank 1 on all seven projections,
+three epochs of partial-product traces yielded 30 errors across
+1,800 held-out predictions. Further splitting addition and subtraction
+into tens and ones yielded 51 errors. Five epochs of the finer format
+gave 38 errors with either rank 1 throughout or rank 2 on the MLP alone.
+
+We retrained the three-epoch partial-product recipe on all 1,800
+questions ($\alpha=2$, 549,888 parameters, learning rate $2\times10^{-4}$).
+The \texttt{work\_ex} prompt showed three worked examples. We kept the
+125 questions with at least one error in 16 samples for GRPO.
 GRPO drew 16 completions per prompt at $T=1$, with learning rate
 $5\times10^{-5}$ and no KL penalty. A parseable answer earned 0.1
 plus 1 if correct. On an A100 40\,GB, SFT took 90 seconds and
 the full 200-step GRPO run took 1,751 seconds.
-% TODO: Get V4_trace_e3[sft_only] from results.json for the pre-GRPO score.
 
 \paragraph{SFT+GRPO-400.}
 This run paired the three examples with a supervised warm start.

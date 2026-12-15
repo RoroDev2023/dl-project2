@@ -9,8 +9,6 @@ Search the section files for `TODO` to find the remaining results:
 - **MLP+QV-350:** add validation counts by difficulty for checkpoint 350.
 - **SFT+GRPO-400:** add validation overall and by difficulty for both
   `cl_sft` and `cl_sftgrpo_s42/checkpoint-400`, plus GPU and training times.
-- **Trace V4-50:** add the `V4_trace_e3[sft_only]` entry from `results.json`.
-  The first logged GRPO checkpoint is step 25, not the SFT baseline.
 
 Update the [results](sections/03_results.tex) and any related
 [limitations](sections/04_discussion.tex) together. Keep the two selected
@@ -63,9 +61,17 @@ checkpoint 50. Its CSV and the Kaggle download are byte-identical (SHA-256
 `a5c9be384318a6c01fc8e159c02a559e60979b0770386f0c16578c1f944636a5`).
 Use `train_config.json`, `train_stats.json` and `val_best.json` over the
 preliminary write-up: this was the original trace recipe, not `trace_fine`.
-The 25-step reward means use steps 26–50 and 176–200 of `log_history.json`.
-The only validation miss is `validation_0106`. The bundle includes the
-adapter and inference script but no pre-GRPO validation row.
+`V4_trace_e3.zip` is identical to `final_bundle.zip`. The selected checkpoint's
+only validation miss is `validation_0106`.
+
+The separate `results.json` supplies both `V4_trace_e3[sft_only]` and
+`V4_trace_e3` with the same inference settings. [Trace V4 checkpoints](data/v4_checkpoints.csv)
+uses the SFT-only result at step 0 and `val_history.json` thereafter. Reward and
+zero-standard-deviation fractions are means over the preceding 25 GRPO steps,
+including the checkpoint step. No GRPO metrics exist at step 0.
+[Cross-validation errors](data/v4_cv.csv) are `300 - errors.correct` for
+each `CV_<recipe>_f0` through `f5` in `results.json`. Those folds use only
+training questions and are distinct from the 300-question validation set.
 
 Before uploading, verify the public code links and check that the PDF is
 at most eight pages including references.
