@@ -5,9 +5,10 @@
 [main.tex](main.tex) contains the title, authors and abstract. Edit the body
 in [sections/](sections/) and citations in [references.bib](references.bib).
 
-**SFT+GRPO-400** scored 419/420 (0.99761) on the private split. The CSV
-was uploaded on time but omitted from the final Kaggle selection after a
-filename mix-up. The best entry marked final scored 416/420 (0.99047).
+**SFT+GRPO-400** scored 419/420 (0.99761) on the private split. We uploaded
+it on time and intended to include it among our two final entries. A
+miscommunication about the filename led us to omit it from the final Kaggle
+selection. The best entry marked final scored 416/420 (0.99047).
 
 From the repository root, reproduce the best run using the committed adapter:
 

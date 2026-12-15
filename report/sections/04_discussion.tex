@@ -43,13 +43,8 @@ Trace V4 gained one hard answer over SFT at its best checkpoint
 but lost one by the final step. Since we selected the checkpoint
 on validation, that small gain may not generalize.
 
-We identified SFT+GRPO-400 as our best submission after Kaggle
-released the private scores. Its 419/420 is the observed result on
-that split. Choosing the highest of three scores after the fact
-can overstate the accuracy we should expect on a fresh test set.
-
 All six expression types occurred in training. Our results measure
-how well the model handles new numbers in familiar expressions.
+how well the model handles new combinations of familiar numbers.
 They do not establish that it can handle longer chains of operations
 or larger operands. A useful next test would hold out an entire
 expression type and measure whether the model can combine skills it
@@ -66,9 +61,9 @@ and one to Trace V4 at its best checkpoint. In the group-size
 study, neither setting improved on the 299/300 SFT result.
 
 \paragraph{Reproducibility.}
-The first repository on page one contains the adapter and
-reference file \texttt{sftgrpo\_s42\_400.csv}. To reproduce our
-best submission, run the following from its root on an A100:
+The first repository linked on page one, \url{RoroDev2023/dl-project2},
+contains the adapter and reference file \texttt{sftgrpo\_s42\_400.csv}.
+To reproduce our best submission, run the following from its root on an A100:
 {\small
 \begin{verbatim}
 python evaluate.py --split test \

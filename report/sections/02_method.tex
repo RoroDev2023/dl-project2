@@ -75,8 +75,8 @@ A length penalty grew linearly from zero at 96 tokens to 0.2 at
 128. We deducted another 0.2 for reaching the cap without an
 answer and 0.05 for text after the final line. We used seed 42,
 a learning rate of $5\times10^{-5}$ and no KL penalty. On one
-NVIDIA A100 80\,GB at NYU, SFT took 0.8 minutes and 400 GRPO
-steps took 28.6 minutes. We submitted checkpoint 400.
+NVIDIA A100 80\,GB on NYU's machines, SFT took 0.8 minutes and
+400 GRPO steps took 28.6 minutes. We submitted checkpoint 400.
 
 \paragraph{MLP+QV-350.}
 This run used the same prompt, training questions and GRPO
