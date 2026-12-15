@@ -11,3 +11,5 @@ logs/
 *.zip
 dlp2-*.log
 data/sft_*.jsonl
+handoff/
+handoff.tgz
