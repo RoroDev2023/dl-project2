@@ -24,11 +24,11 @@ For the SFT-only evaluation use `final_adapters/sft_split3_2ep` and a separate o
 ## Building the PDF
 
 Run `make` here or `make -C report` at the repository root. The only upload
-is `main.pdf`. Requires GNU Make 4.3+, latexmk, pdfLaTeX, BibTeX, Python 3 and Matplotlib.
+is `jpr_report.pdf`. Requires GNU Make 4.3+, latexmk, pdfLaTeX, BibTeX, Python 3 and Matplotlib.
 Use `make PYTHON=/path/to/python` to choose a Python environment.
 
 - `make figures` updates all plots from the archived CSVs.
-- `make watch` recompiles LaTeX edits; open `main.pdf` in a PDF viewer.
+- `make watch` recompiles LaTeX edits; open `jpr_report.pdf` in a PDF viewer.
 - `make clean` removes temporary TeX files and keeps the PDF.
 - `make rebuild` regenerates the figures and PDF from scratch.
 
