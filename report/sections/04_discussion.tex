@@ -17,7 +17,11 @@ It found both partial products correctly but wrote
 SFT+GRPO-400 solved three more private questions than MLP+QV-350.
 The models differed in adapter placement, rank, and checkpoint step
 as well as initialization. We cannot attribute that difference to
-the supervised warm start alone.
+the supervised warm start alone. In a controlled comparison with the
+same rank-7 attention adapter and GRPO settings, the warm start left
+2--3 training errors at step 400 across three seeds, against 9--11
+across two seeds without it, while validation errors stayed within
+seed noise (mean 2.7 versus 3.5).
 
 Mean training reward was higher for $G=8$ than for $G=4$
 (0.890 versus 0.870), yet the former made one more validation

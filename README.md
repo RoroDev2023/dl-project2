@@ -14,7 +14,7 @@ selected and did not count toward the team standing.
 |---|---|---|---:|---:|---:|
 | MLP+QV-350 | `sub_mlpqv2_s42_350.csv` (`59795496`) | Yes | 299 | 177 (0.98333) | **416 (0.99047)** |
 | Trace V4-50 | `submission.csv` (`59782921`) | Yes | 299 | 178 (0.98888) | 414 (0.98571) |
-| SFT+GRPO-400 | `sftgrpo_s42_400.csv` (`59845400`) | No | — | 177 (0.98333) | 419 (0.99761) |
+| SFT+GRPO-400 | `sftgrpo_s42_400.csv` (`59845400`) | No | 298 | 177 (0.98333) | 419 (0.99761) |
 
 ### Reproduce MLP+QV-350
 
@@ -47,7 +47,9 @@ python train_grpo.py --train_csv train --prompt split3 --lora mlp_r2_qv_r2 --G 8
 - **SFT+GRPO-400** used the seed-42 warm-start pipeline in
   [`cl_job5_sft.sbatch`](scripts/cl_job5_sft.sbatch) and
   [`cl_job6_sft_grpo.sbatch`](scripts/cl_job6_sft_grpo.sbatch).
-  The checkpoint and validation results are not included in this repository.
+  Adapter: [`final_adapters/sftgrpo_s42_400`](final_adapters/sftgrpo_s42_400) (its SFT-only start:
+  `final_adapters/sft_split3_2ep`, 295/300 val); submitted CSV: `submissions/sftgrpo_s42_400.csv`.
+  Validation 298/300 (hard 98/100). Reproduce with `evaluate.py --prompt split3 --dtype bf16`.
 
 ### Earlier comparison: A-400
 

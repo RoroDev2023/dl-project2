@@ -10,12 +10,11 @@ Model & Selected & Val. & Public & Private\\
 MLP+QV-350 & Yes & 299 & 177/180 & 416/420\\
 Trace V4-50 & Yes & 299 & \textbf{178/180} & 414/420\\
 \midrule
-SFT+GRPO-400 & No & --- & 177/180 & \textbf{419/420}\\
+SFT+GRPO-400 & No & 298 & 177/180 & \textbf{419/420}\\
 \bottomrule
 \end{tabular}
 \caption{Exact matches on validation (300 questions) and Kaggle.
-Only the selected models counted toward the team standing.
-The dash denotes an unavailable validation result.}
+Only the selected models counted toward the team standing.}
 \label{tab:kaggle}
 \end{table}
 
@@ -27,7 +26,11 @@ behind on the private split (0.98571; Table~\ref{tab:kaggle}).
 Kaggle also scored SFT+GRPO-400, which we did not select in time.
 It tied MLP+QV-350 on the public split (0.98333) and made just one
 private error (0.99761).
-% TODO: Add per-difficulty validation for MLP+QV-350 and SFT+GRPO-400.
+On validation, MLP+QV-350 solved 299/300 (easy 100/100, medium 100/100,
+hard 99/100) and SFT+GRPO-400 solved 298/300 (100/100, 100/100, 98/100).
+Its supervised starting point alone solved 295/300 (hard 95/100). Both
+models missed \texttt{57 * 79 - 22}; SFT+GRPO-400 also missed
+\texttt{78 * 97 - 68}.
 
 Trace V4 scored 298/300 after SFT alone. Easy and medium
 scores stayed at 100/100 each. Hard accuracy rose from 98/100
