@@ -33,7 +33,7 @@ Use `make PYTHON=/path/to/python` to choose a Python environment.
 
 - `make figures` updates all plots from the archived CSVs and JSONL logs.
 - `make watch` recompiles LaTeX edits; open `jpr_report_v3.pdf` in a PDF viewer.
-- `make clean` removes temporary TeX files and keeps the PDF.
+- `make clean` removes temporary TeX files and generated figure PDFs and keeps the three report PDFs.
 - `make rebuild` regenerates the figures and PDF from scratch.
 
 ## Data sources

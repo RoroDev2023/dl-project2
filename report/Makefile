@@ -16,9 +16,11 @@ figures: $(PLOTS)
 $(PLOTS) &: figures/make_figures.py $(wildcard data/*.csv) $(LOGS)
 	$(PYTHON) $<
 
+AUX = *.aux *.bbl *.blg *.fdb_latexmk *.fls *.log *.out *.synctex.gz *.toc
+
 clean:
 	latexmk -c -jobname=$(JOB) main.tex
-	$(RM) $(JOB).bbl
+	$(RM) $(AUX) $(PLOTS)
 
 rebuild: clean
 	$(RM) $(PLOTS) $(JOB).pdf
