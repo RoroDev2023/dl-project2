@@ -1,0 +1,51 @@
+\documentclass[letterpaper]{article}
+\usepackage{aaai2026}
+\usepackage{times,helvet,courier}
+\usepackage[hyphens]{url}
+\usepackage{graphicx,caption,booktabs,amsmath}
+\usepackage{tikz}
+\frenchspacing
+\setlength{\pdfpagewidth}{8.5in}
+\setlength{\pdfpageheight}{11in}
+\setcounter{secnumdepth}{1}
+\nocopyright
+\pdfinfo{
+  /Title (Teaching Qwen Integer Arithmetic with Fewer Than One Million Trainable Parameters)
+  /Author (Philip Vetsas, Rahim Askarov, Surajit Maji)
+}
+
+\title{Teaching Qwen Integer Arithmetic\\with Fewer Than One Million Trainable Parameters}
+\author{Philip Vetsas, Rahim Askarov, Surajit Maji}
+\affiliations{
+  NYU Tandon School of Engineering, CS-GY 6953 Deep Learning, Fall 2026\\
+  Team J.P.R.: \texttt{pmv264@nyu.edu}, \texttt{ra3716@nyu.edu}, \texttt{sm14460@nyu.edu}\\
+  Code: \url{https://github.com/RoroDev2023/dl-project2}\\
+  \url{https://github.com/Jeet1922/GRPO-RLVR}
+}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Our best submission solved 419 of 420 private test questions
+(99.76\%) using Qwen2.5-0.5B-Instruct and 946,176 trainable
+parameters. We trained rank-7 attention adapters on worked solutions,
+then used group relative policy optimization (GRPO) to reward exact
+integer answers. GRPO raised validation accuracy from 295/300 to
+298/300, with all three additional answers on hard questions.
+In a controlled experiment, splitting two-digit multiplication into
+partial products reduced errors from 17 to 3 on 50 problems
+of the form $a\times b-c$. The choice of intermediate steps mattered
+more than doubling the number of supervised updates. We compare
+three submissions and explain why the model with the best private
+score did not lead on validation or the public split.
+\end{abstract}
+
+\input{sections/01_intro}
+\input{sections/02_method}
+\input{sections/03_results}
+\input{sections/04_discussion}
+\bibliographystyle{unsrt}
+{\small\raggedright
+\bibliography{references}
+}
+\end{document}

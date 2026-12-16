@@ -1,0 +1,5 @@
+model,add,subtract,multiply,precedence,parentheses,product_minus
+Frozen,1,5,11,48,48,49
+One line per operation,0,0,1,0,0,17
+Partial products (Q/V),0,0,1,0,0,3
+Partial products (all attn.),0,0,0,0,0,1

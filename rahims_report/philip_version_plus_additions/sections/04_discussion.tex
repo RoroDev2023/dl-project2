@@ -1,0 +1,150 @@
+\section{Error Analysis}
+All validation errors across the three submissions involved
+$a\times b-c$. SFT+GRPO-400 missed
+$57\times79-22$ and $78\times97-68$. The first was also the
+only miss for MLP+QV-350. The shared error gives us a useful
+case to examine in the separate trace study, where we recorded
+each generated step.
+
+Both failures in Figure~\ref{fig:traces} started with a wrong
+product. On the right, the model wrote 409 instead of 399.
+Multiplying by ten amplified the error to 100, which persisted
+through the remaining steps.
+
+On $48\times64-67$, both GRPO variants reached 3072.
+The $G=4$ model correctly subtracted 67 to get 3005;
+the $G=8$ model returned 2905.
+
+Trace V4-50 made its only validation error on $21\times62-88$.
+It found both partial products correctly but wrote
+\texttt{1260 + 42 = 1202}. Its final answer, 1114 instead of
+1214, preserved that addition error.
+
+Across all 2,100 validation and training questions, A-400 made 12
+errors (Table~\ref{tab:lines}). Nine were in the final subtraction
+$X-c$, with the hundreds digit off by 100 (\texttt{2236 - 32 = 2104});
+two were times-tens products such as \texttt{57 * 70 = 4090}; one was in
+another expression type. The hundreds digit of $X-c$ changes only when
+the last two digits of $X$ are smaller than $c$, and the errors sit
+where the two are close (Figure~\ref{fig:gaps}). A-400 missed 22\%
+(8/36) of $a\times b-c$ questions with a gap of at most 5, 3\% (3/96)
+with a gap of 6--20, and none of 218 with a larger gap. The times-tens
+errors have the same shape: $57\times7=399$ is one below 400. Only 44
+of the 450 $a\times b-c$ questions across all splits have a gap of at
+most 5, and 8 of them are in the test set. That limits both the GRPO
+signal and the possible gain on the private split.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/rah_gaps.pdf}
+\caption{Gap between the last two digits of $a\times b$ and $c$ for all
+450 $a\times b-c$ questions, with A-400's error rate in each band on
+validation and training questions.}
+\label{fig:gaps}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+First wrong line & A-400 & SFT & \texttt{3x} SFT\\
+\midrule
+\texttt{57 * 79 = 57 * 70 + 57 * 9} & 0 & 0 & 0\\
+\texttt{57 * 70 = 3990} (times tens) & 2 & 4 & 0\\
+\texttt{57 * 9 = 513} & 0 & 0 & 0\\
+\texttt{3990 + 513 = 4503} (sum) & 0 & 0 & 1\\
+\texttt{4503 - 22 = 4481} (final) & 9 & 7 & 1\\
+other expression types & 1 & 1 & 0\\
+\midrule
+Questions scored & 2,100 & 2,100 & 300\\
+\bottomrule
+\end{tabular}
+\caption{Where traces first go wrong, by line of a \texttt{split3}
+trace. SFT is the 2-epoch start of SFT+GRPO-400; \texttt{3x} SFT is the
+\texttt{split3x} SFT model, scored on validation only.}
+\label{tab:lines}
+\end{table}
+
+\section{Discussion and Limitations}
+SFT+GRPO-400 solved three more private questions than MLP+QV-350.
+The models differed in adapter placement, rank, and checkpoint step
+as well as initialization. We cannot attribute that difference to
+the supervised warm start alone.
+
+We also compared runs that held the rank-7 attention configuration
+and GRPO settings fixed. At step 400, the supervised warm start
+left 2--3 training errors across three seeds, against 9--11 across
+two seeds without it. Mean validation errors were 2.7 and 3.5,
+respectively. The two runs without SFT also decayed the learning rate
+over their last 100 steps; A-400, with the constant rate used after
+SFT, had 2 validation and 10 training errors. With so few seeds, the
+evidence for better training accuracy is clearer than the evidence for
+better generalization.
+
+\paragraph{How precise are these comparisons?}
+At about 1\% error, the number of validation errors is roughly Poisson
+with mean 3 and standard deviation 1.7. The difference between two such
+models has a standard deviation of about 2.4 questions, so most gaps in
+this report are within noise. Picking the best of many checkpoints on
+validation adds a winner's curse. Our best of 20 checkpoints (seed 7
+with learning-rate decay, step 325) made 1 validation error but 4 public
+errors and 4 private errors. Figure~\ref{fig:pp} shows that the public
+split barely ranked our models on the private one.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/rah_public_private.pdf}
+\caption{Public versus private correct answers for 17 team submissions.
+Differences between our strongest models are one to three questions on
+either split, and the two splits disagree on the ranking.}
+\label{fig:pp}
+\end{figure}
+
+Mean training reward was higher for $G=8$ than for $G=4$
+(0.890 versus 0.870), yet the former made one more validation
+error. Reward measured sampled answers on a near-miss subset;
+validation measured greedy answers on a balanced split. With only
+one miss after SFT, the maximum possible gain was 0.33 points.
+
+Trace V4 gained one hard answer over SFT at its best checkpoint
+but lost one by the final step. Since we selected the checkpoint
+on validation, that small gain may not generalize.
+
+All six expression types occurred in training. Our results measure
+how well the model handles new combinations of familiar numbers.
+They do not establish that it can handle longer chains of operations
+or larger operands. A useful next test would hold out an entire
+expression type and measure whether the model can combine skills it
+learned separately.
+
+\section{Conclusion}
+Our best model solved 419 of 420 private questions using
+946,176 trainable parameters. In the controlled trace study,
+splitting a two-digit product cut errors from 17 to three on
+50 validation questions at fixed adapter size and step count.
+The benefit of GRPO depended on the starting point. It added
+three correct validation answers to the two-epoch warm start
+and one to Trace V4 at its best checkpoint. In the group-size
+study, neither setting improved on the 299/300 SFT result.
+
+\paragraph{Reproducibility.}
+The first repository linked on page one, \url{RoroDev2023/dl-project2},
+contains the adapter and reference file \texttt{sftgrpo\_s42\_400.csv}.
+To reproduce our best submission, run the following from its root on an A100:
+{\small
+\begin{verbatim}
+python evaluate.py --split test \
+  --prompt split3 --dtype bf16 \
+  --adapter final_adapters/sftgrpo_s42_400 \
+  --out runs/repro_sftgrpo_test
+\end{verbatim}
+}
+For validation, use \texttt{--split validation} and a separate output
+directory. Both commands use the same model, prompt and parser.
+
+\paragraph{Coding assistance.}
+OpenAI GPT and Anthropic Claude assisted with code. GPT assisted
+with drafting and plots; Claude assisted with drafting and plots for the
+analyses of GRPO dynamics, prompt formats and errors. Only the adapted Qwen model generated predictions.
