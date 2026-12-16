@@ -1,10 +1,8 @@
 \section{Error Analysis}
-All validation errors across the three submissions involved
-$a\times b-c$. SFT+GRPO-400 missed
-$57\times79-22$ and $78\times97-68$. The first was also the
-only miss for MLP+QV-350. The shared error gives us a useful
-case to examine in the separate trace study, where we recorded
-each generated step.
+All three submissions failed only on $a\times b-c$ in
+validation. SFT+GRPO-400 missed \mbox{$57\times79-22$} and
+\mbox{$78\times97-68$}. The first was also the only miss
+for MLP+QV-350 and for the $G=4$ model in the trace study.
 
 Both failures in Figure~\ref{fig:traces} started with a wrong
 product. On the right, the model wrote 409 instead of 399.
@@ -20,18 +18,100 @@ It found both partial products correctly but wrote
 \texttt{1260 + 42 = 1202}. Its final answer, 1114 instead of
 1214, preserved that addition error.
 
+\subsection{Where Did the First Error Occur?}
+We examined all 12 incorrect A-400 traces across training
+and validation. Table~\ref{tab:first} counts the first wrong
+operation in each. Nine failed at the final subtraction, all
+by exactly 100. For instance, the model wrote
+\texttt{2236 - 32 = 2104}. The other two errors on this
+template were in the tens product, including
+\texttt{57 * 70 = 4090}. In the separate trace study the
+model made the same error one line earlier, at $57\times7$.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+First error & A-400 & SFT & SFT-X\\
+\midrule
+Tens product & 2 & 4 & 0\\
+Ones product & 0 & 0 & 0\\
+Add partial products & 0 & 0 & 1\\
+Final subtraction & 9 & 7 & 1\\
+Other expression type & 1 & 1 & 0\\
+\midrule
+Total & 12 & 12 & 2\\
+Questions examined & 2,100 & 2,100 & 300\\
+\bottomrule
+\end{tabular*}
+\caption{First incorrect operation. A-400 and two-epoch
+\texttt{split3} SFT cover training and validation. SFT-X is
+two-epoch \texttt{split3x} SFT on validation only, so its counts
+describe error types rather than a comparable error rate.}
+\label{tab:first}
+\end{table}
+
+Let $r$ be the number formed by the last two digits of the
+product. Subtracting $c$ requires borrowing from the hundreds
+place when $r<c$. We measured distance from this boundary
+as $|r-c|$. In the example above the gap is $|36-32|=4$:
+no borrow is needed, but the model decreased the hundreds
+digit anyway.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/gaps.pdf}
+\caption{A-400 errors on the 350 training and validation
+questions of the form $a\times b-c$, grouped by distance
+from the borrowing boundary. Counts include errors made
+before subtraction.}
+\label{fig:gaps}
+\end{figure}
+
+Only 36 of 350 questions had a gap of five or less, yet they
+accounted for eight of the 11 errors on this template
+(Figure~\ref{fig:gaps}). The error rate fell from 22.2\% in
+that band to 3.1\% at gaps of 6--20, and to zero beyond 20.
+This is a descriptive pattern on mostly training data. It
+does not establish that every error was a missed borrow.
+
+We tried writing the subtraction in two steps, first subtracting
+tens and then ones. That model solved 295/300 validation
+questions after GRPO. Giving partial credit for proximity to
+the correct integer also yielded 295/300. Small differences
+between wrong answers can dominate a group's update once
+the rewards are standardized. In one trace the model dropped
+a carry, writing \texttt{2880 + 192 = 2072}.
+
 \section{Discussion and Limitations}
 SFT+GRPO-400 solved three more private questions than MLP+QV-350.
 The models differed in adapter placement, rank, and checkpoint step
 as well as initialization. We cannot attribute that difference to
 the supervised warm start alone.
 
-We also compared runs that held the rank-7 attention configuration
-and GRPO settings fixed. At step 400, the supervised warm start
-left 2--3 training errors across three seeds, against 9--11 across
-two seeds without it. Mean validation errors were 2.7 and 3.5,
-respectively. With so few seeds, the evidence for better training
-accuracy is clearer than the evidence for better generalization.
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/leaderboard.pdf}
+\caption{Public and private exact matches for the 14 of 17
+team submissions that solved at least 174 public questions.
+Numbers inside markers count coincident submissions. The
+three outside the plot each solved 390 private questions.}
+\label{fig:leaderboard}
+\end{figure}
+
+Six entries solved 177 public questions, yet their private
+counts ranged from 413 to 419 (Figure~\ref{fig:leaderboard}).
+The two entries at 178 differed by four private answers.
+One additional public match was a poor guide to which
+model would perform best on the private split.
+
+Validation had a similar limitation. The three GRPO seeds
+from the same two-epoch warm start differed by two validation
+answers. In the learning-rate decay run with seed 7, the
+checkpoint at step 325 made only one validation error but
+four public errors. Nearby checkpoints are correlated, and
+comparing many of them on the same questions makes a
+single peak hard to interpret.
 
 Mean training reward was higher for $G=8$ than for $G=4$
 (0.890 versus 0.870), yet the former made one more validation
@@ -39,9 +119,15 @@ error. Reward measured sampled answers on a near-miss subset;
 validation measured greedy answers on a balanced split. With only
 one miss after SFT, the maximum possible gain was 0.33 points.
 
-Trace V4 gained one hard answer over SFT at its best checkpoint
-but lost one by the final step. Since we selected the checkpoint
-on validation, that small gain may not generalize.
+The two stages of training address different problems. A
+worked solution can supply a target the model rarely samples.
+GRPO can then favor correct solutions among alternatives
+the model already produces. This sequencing also appears
+in DeepSeek-R1~\cite{deepseek2025r1}. In our setting, a useful
+next comparison would refresh the near-miss subset during
+training rather than choosing it once. DAPO's dynamic
+sampling~\cite{yu2025dapo} suggests one way to keep more
+groups with unequal rewards at each step.
 
 All six expression types occurred in training. Our results measure
 how well the model handles new combinations of familiar numbers.
@@ -76,5 +162,5 @@ For validation, use \texttt{--split validation} and a separate output
 directory. Both commands use the same model, prompt and parser.
 
 \paragraph{Coding assistance.}
-OpenAI GPT and Anthropic Claude assisted with code, and GPT with
-drafting and plots. Only the adapted Qwen model generated predictions.
+OpenAI GPT and Anthropic Claude assisted with code, drafting
+and plots. Only the adapted Qwen model generated predictions.

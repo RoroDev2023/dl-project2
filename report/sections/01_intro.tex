@@ -1,43 +1,36 @@
 \section{Introduction}
-On our first evaluation, the frozen Qwen2.5-0.5B-Instruct
-model~\cite{qwenmodel} solved 94 of 100 easy
-questions but only three of 100 hard ones. The starter-style GRPO run
-improved the easy count to 96 and left the hard count at three.
-The gap led us to ask two questions. Could we teach the model to
-write intermediate steps that made harder expressions manageable?
-Once the model could do that reliably, how often would sampled
-answers still differ enough for GRPO to learn from them?
+Frozen Qwen2.5-0.5B-Instruct~\cite{qwenmodel} solved 94 of 100
+easy questions but only three of 100 hard ones. Starter-style
+GRPO raised the easy count to 96 and left the hard count at
+three. Could intermediate steps make harder expressions
+manageable? Once the model learned those steps, would its
+answers still vary enough for GRPO to learn from them?
 
-Consider $59\times72-55$. Writing a line for each operation leaves
-the hardest step, the two-digit product, intact. Writing the two
-partial products separately gives the model smaller calculations
-whose results it can reuse. This is the idea behind using generated
-text as a scratchpad~\cite{nye2021scratchpads}. We showed examples
-in the prompt, trained adapters to generate the intermediate lines,
-and combined both approaches. The distinction matters because the
-reward checks the final answer without identifying which step went
-wrong.
+Consider $59\times72-55$. One line per operation still leaves
+the model to multiply two two-digit numbers in one step.
+Writing partial products gives it a scratchpad for smaller
+calculations~\cite{nye2021scratchpads}. We tested worked examples
+in the prompt, supervised training on intermediate steps and
+the two together. The reward itself checks the final answer
+without identifying which step went wrong.
 
 \section{Evaluation Protocol}
-The course provided 1,800 training questions, 300 validation questions,
-and 600 test questions. We scored exact integer matches, with 100
-validation questions at each difficulty. Each submission used one
-greedy completion of at most 128 new tokens per expression, a fixed
-prompt template, and a fixed parser for the \texttt{FINAL:} answer.
-Kaggle revealed scores on 180 public questions before selection and
-on the remaining 420 private questions afterward. The team leaderboard
-shows the higher private score of the two entries marked final.
+We used the course splits: 1,800 training, 300 validation and
+600 test questions. Kaggle revealed scores on 180 public
+questions before selection and 420 private questions afterward.
+The leaderboard shows the higher private score of the two
+entries marked final.
 
-Each difficulty had two equally frequent expression types. Easy
-questions asked for a sum or difference. Medium questions required
-a product or an addition with multiplication taking precedence.
-Hard questions were either $(a-b)\times c$ or $a\times b-c$.
-We break down errors by expression type after generation. Only the
-expression itself varied in the prompt; neither the row identifier
-nor the difficulty was an input.
+Each difficulty contributed 100 validation questions, split
+equally between two forms: $a+b$ and $a-b$ (easy), $a\times b$
+and $a+b\times c$ (medium), $(a-b)\times c$ and $a\times b-c$
+(hard). We scored exact integer matches using one greedy
+completion of at most 128 new tokens and a fixed parser for
+the \texttt{FINAL:} line. Only the expression varied in each
+submission's prompt.
 
-The three Kaggle models used a repetition penalty of 1.0.
-Our separate controlled experiments kept the default of 1.1.
-Replaying the eight-sample checkpoint from that study with only
-the penalty changed to 1.0 lost two correct validation answers
-and gained none.
+The three main submissions and the prompt comparison used
+a repetition penalty of 1.0. The starter replication and the
+separate trace study kept Qwen's default of 1.1. Replaying the
+trace study's eight-sample checkpoint with only the penalty
+changed to 1.0 lost two correct answers and gained none.

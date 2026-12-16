@@ -31,12 +31,14 @@ parameters. We trained rank-7 attention adapters on worked solutions,
 then used group relative policy optimization (GRPO) to reward exact
 integer answers. GRPO raised validation accuracy from 295/300 to
 298/300, with all three additional answers on hard questions.
+Only 177 of 6,400 sampled groups had unequal rewards, and
+the gradient norm was zero on 255 of 400 training steps.
 In a controlled experiment, splitting two-digit multiplication into
 partial products reduced errors from 17 to 3 on 50 problems
 of the form $a\times b-c$. The choice of intermediate steps mattered
-more than doubling the number of supervised updates. We compare
-three submissions and explain why the model with the best private
-score did not lead on validation or the public split.
+more than doubling the number of supervised updates. We trace
+many remaining errors to a single digit in a partial product
+or the final subtraction.
 \end{abstract}
 
 \input{sections/01_intro}

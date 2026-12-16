@@ -1,0 +1,9 @@
+prompt,overall_pct,product_minus_pct
+split3,95.7,76
+split3x,93.7,64
+split,91.3,48
+split3s,89.3,38
+lite,83.0,0
+starter,69.0,62
+fewshot,53.0,4
+rules,43.7,0

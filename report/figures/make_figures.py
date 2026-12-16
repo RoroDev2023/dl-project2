@@ -1,6 +1,9 @@
 """Build the paper's figures from the archived counts and training logs."""
 import csv
+import json
+from collections import Counter
 from pathlib import Path
+from statistics import mean
 
 import matplotlib
 
@@ -12,25 +15,119 @@ from matplotlib.ticker import PercentFormatter
 ROOT = Path(__file__).resolve().parents[1]
 plt.rcParams.update({"font.size": 8, "font.family": "serif", "pdf.fonttype": 42})
 
-with (ROOT / "data" / "split3.csv").open() as source:
-    windows = list(csv.DictReader(source))
-steps = [int(row["step"]) for row in windows]
-fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.05))
-fig.subplots_adjust(left=0.05, right=0.98, bottom=0.24, top=0.77, wspace=0.32)
-for ax, metric, title in zip(axes, ("reward", "zero", "length"),
-                             ("Mean reward", "Identical-reward groups", "Mean completion tokens")):
-    for key, label, color, style in (("sft", "SFT+GRPO-400", "#126587", "o-"),
-                                     ("mlp", "MLP+QV-350", "#b04719", "s--")):
-        ax.plot(steps, [float(row[f"{key}_{metric}"]) for row in windows],
-                style, label=label, color=color, lw=1.1, ms=3, markerfacecolor="white")
-    ax.set_title(title, fontsize=9)
-    ax.set(xticks=[25, 100, 200, 300, 400], xlabel="GRPO step")
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.grid(axis="y", alpha=0.3)
-axes[1].yaxis.set_major_formatter(PercentFormatter(1))
+blue, rust, grey = "#126587", "#b04719", "#566974"
+
+
+def data(name):
+    with (ROOT / "data" / name).open() as source:
+        return list(csv.DictReader(source))
+
+
+def save(name):
+    plt.savefig(ROOT / "figures" / f"{name}.pdf")
+    plt.close()
+
+
+# Disjoint windows match the comparisons in the text. Drop the runtime summary.
+fig, axes = plt.subplots(1, 4, figsize=(7.0, 1.98))
+fig.subplots_adjust(left=0.052, right=0.981, bottom=0.24, top=0.76, wspace=0.43)
+metrics = [("reward", "Mean reward"), ("frac_reward_zero_std", "Identical rewards"),
+           ("entropy", "Token entropy"), ("grad_norm", "Gradient norm")]
+for run, label, color, style in [("cl_sftgrpo_s42", "SFT+GRPO-400", blue, "o-"),
+                                 ("t4_mlpqv2_s42", "MLP+QV-350", rust, "s--")]:
+    with (ROOT.parent / "rahims_report" / "data" / f"{run}_log.jsonl").open() as source:
+        rows = [r for r in map(json.loads, source) if "reward" in r]
+    assert [r["step"] for r in rows] == list(range(1, 401))
+    steps = range(25, 401, 25)
+    for ax, (metric, title) in zip(axes, metrics):
+        ax.plot(steps, [mean(r[metric] for r in rows[i-25:i]) for i in steps],
+                style, label=label, color=color, lw=1, ms=2.5, markerfacecolor="white")
+        ax.set_title(title, fontsize=8.5)
+        ax.set(xticks=[25, 200, 400], xlabel="GRPO step")
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.tick_params(labelsize=7)
+        ax.grid(axis="y", alpha=0.25)
+axes[1].yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+axes[2].set_yscale("log")
+axes[3].set_ylim(bottom=0)
 fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=2, frameon=False)
-fig.savefig(ROOT / "figures" / "split3.pdf")
-plt.close(fig)
+save("split3")
+
+rows = data("prompts.csv")
+fig, ax = plt.subplots(figsize=(3.35, 2.42), layout="constrained")
+for offset, key, label, color, marker in [
+    (0, "overall_pct", "All 300", blue, "o"), (1, "product_minus_pct", r"50 $a\times b-c$", rust, "s")
+]:
+    vals = [float(r[key]) for r in rows]
+    ax.scatter(vals, range(len(rows)), color=color, s=18, marker=marker, label=label)
+    if offset == 0:
+        for i, v in enumerate(vals):
+            ax.text(104, i, f"{v:.1f}%", va="center", fontsize=7, color=blue)
+ax.set(yticks=range(len(rows)), yticklabels=[r["prompt"] for r in rows],
+       xlim=(-3, 124), ylim=(7.5, -0.5), xticks=range(0, 101, 20), xlabel="Frozen validation accuracy (%)")
+ax.legend(loc="lower left", bbox_to_anchor=(-0.09, 1), ncol=2, frameon=False, handletextpad=0.2)
+ax.spines[["top", "right", "left"]].set_visible(False)
+ax.spines["bottom"].set_bounds(0, 100)
+ax.tick_params(axis="y", length=0)
+ax.grid(axis="x", alpha=0.25)
+save("prompts")
+
+# A schematic, not fitted data. Both derivatives refer to the SAME wrong logit.
+fig, (groups, grad) = plt.subplots(2, 1, figsize=(3.35, 2.65), height_ratios=[1, 1.8],
+                                  layout="constrained")
+for i, (title, hits) in enumerate([("Mixed", 6), ("All correct", 8), ("All wrong", 0)]):
+    groups.text(-1, i, title, va="center", ha="right")
+    for start, end, marker, color in [(0, hits, "o", blue), (hits, 8, "x", rust)]:
+        groups.scatter(range(start, end), [i] * (end - start), s=20, color=color, marker=marker)
+    groups.text(8.2, i, "Unequal rewards" if i == 0 else "Equal rewards", va="center")
+groups.set(xlim=(-6.6, 16.1), ylim=(2.5, -0.5))
+groups.axis("off")
+grad.plot([0.5, 1], [0.5, 1], color=blue)
+grad.plot([0.5, 1], [0.5, 0], color=rust, ls="--")
+grad.axvspan(0.85, 1, color=grey, alpha=0.09)
+grad.text(0.52, 0.83, r"SFT: $p$", color=blue)
+grad.text(0.52, 0.07, r"GRPO: $1-p$", color=rust)
+grad.text(0.925, 0.5, "9 of 12\nerrors", ha="center", va="center", color=grey)
+grad.set(xlim=(0.5, 1), ylim=(0, 1), xlabel=r"Probability $p$ of the wrong digit",
+         ylabel="Magnitude", yticks=[0, 0.5, 1])
+grad.spines[["top", "right"]].set_visible(False)
+save("confidence")
+
+fig, ax = plt.subplots(figsize=(3.35, 1.45), layout="constrained")
+rows = data("gaps.csv")
+rates = [int(r["errors"]) / int(r["questions"]) for r in rows]
+ax.barh(range(3), rates, color=rust, height=0.56)
+for i, (r, rate) in enumerate(zip(rows, rates)):
+    ax.text(rate+0.006, i, f"{r['errors']}/{r['questions']}", va="center")
+ax.set(yticks=range(3), yticklabels=[r["gap"] for r in rows], ylabel="Gap", xlim=(0, 0.28),
+       xticks=[0, .05, .10, .15, .20, .25], xlabel="A-400 error rate")
+ax.invert_yaxis()
+ax.xaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+ax.spines[["top", "right"]].set_visible(False)
+save("gaps")
+
+fig, ax = plt.subplots(figsize=(3.35, 2.47), layout="constrained")
+rows = data("leaderboard.csv")
+points = [(int(r["public_correct"]), int(r["private_correct"])) for r in rows]
+labels = {pt: r["label"] for pt, r in zip(points, rows) if r["label"]}
+for (x, y), count in Counter(points).items():
+    if x < 174:
+        continue
+    name = labels.get((x, y))
+    color = rust if name == "SFT+GRPO-400" else blue if name else grey
+    ax.scatter(x, y, s=105 if count > 1 else 30, color=color, zorder=3)
+    if count > 1:
+        ax.text(x, y, str(count), color="white", ha="center", va="center", fontsize=7)
+    if name:
+        dx, dy = {"MLP+QV-350": (0, 12), "Trace V4-50": (-7, 0),
+                  "A-400": (-5, -8)}.get(name, (-7, 0))
+        ax.annotate(name, (x, y), xytext=(dx, dy), ha="center" if dx == 0 else "right",
+                    va="center", textcoords="offset points", fontsize=7.5, color=color)
+ax.set(xticks=range(174, 179), xlim=(173.75, 178.3), ylim=(409.5, 419.8),
+       xlabel="Public correct (of 180)", ylabel="Private correct (of 420)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(alpha=0.2)
+save("leaderboard")
 
 fig, axes = plt.subplots(2, 1, figsize=(3.35, 3.05), sharex=True, layout="constrained")
 for group, color, style in [(4, "#126587", "o-"), (8, "#b04719", "s--")]:

@@ -7,7 +7,7 @@
 \cmidrule(lr){3-6}\cmidrule(l){7-8}
 Model & Trainable & Easy & Medium & Hard & Overall & Public & Private\\
 \midrule
-Frozen Qwen & 0 & 94 & 41 & 3 & 138/300 & --- & ---\\
+Frozen Qwen, starter prompt & 0 & 94 & 41 & 3 & 138/300 & --- & ---\\
 Starter-style GRPO & 540,672 & 96 & 44 & 3 & 143/300 & --- & ---\\
 \midrule
 SFT+GRPO-400: SFT only & 946,176 & 100 & 100 & 95 & 295/300 & --- & ---\\
@@ -28,8 +28,8 @@ the model with the lowest validation score among the three submissions.}
 \centering
 \includegraphics[width=\textwidth]{figures/split3.pdf}
 \caption{Training on all 1,800 questions with the same three examples in the prompt.
-Each point averages 25 updates. The supervised model started with higher reward.
-Over the final 100 updates, both runs averaged about 32 tokens and over 97\% of groups
-had identical rewards. MLP+QV-350 used checkpoint 350; the plot includes all 400 steps.}
+Each point averages 25 steps. The second panel shows the fraction of groups
+with identical rewards; entropy uses a logarithmic scale. The MLP+QV run
+continued for 50 steps beyond the submitted checkpoint.}
 \label{fig:split3}
 \end{figure*}

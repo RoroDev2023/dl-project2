@@ -14,10 +14,6 @@ and Trace V4-50 as final instead. This explains why the team
 leaderboard shows 0.99047. We shared the submission details with
 course staff via Slack and report SFT+GRPO-400 as our best result.
 
-One question accounted for the entire public lead of Trace V4-50
-(0.56 percentage points). The validation gap was also a single
-question. SFT+GRPO-400 led only on the private split.
-
 All three models agreed on 586 of 600 test answers. Twelve of
 the 14 disagreements involved $a\times b-c$, a form that made up
 only one sixth of the test set. The other two involved a single
@@ -25,25 +21,129 @@ product and a parenthesized difference. These are disagreements,
 not labeled errors: Kaggle only provided aggregate scores.
 
 \subsection{How Much Did GRPO Add?}
-On the best submission, GRPO raised validation accuracy from
-98.33\% to 99.33\%. All three additional correct answers came
-from the hard split. This gain occurred even though most sampled
-groups supplied no reward gradient. Across 400 updates, just
-177 of 6,400 groups had unequal rewards, compared with 398
-for MLP+QV-350 over its full training run.
+Starting from the same two-epoch adapter, GRPO gained one
+to three validation answers across three seeds (Table~\ref{tab:warm}).
+At seed 42, all three gains came on hard questions, raising
+overall accuracy from 98.33\% to 99.33\%. Compared with A-400,
+the warm start cut training errors from ten to two but left
+both runs tied at two validation errors.
 
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{SFT only} & \multicolumn{2}{c}{After GRPO}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Recipe & Seed & Train & Val. & Train & Val.\\
+\midrule
+\texttt{split3}, 2 epochs & 42 & 7 & 5 & 2 & 2\\
+& 7 & 7 & 5 & 3 & 4\\
+& 1234 & 7 & 5 & 3 & 2\\
+\midrule
+\texttt{split3}, 4 epochs & --- & 0 & 3 & 4 & 3\\
+\texttt{split3x}, 2 epochs & 42 & 9 & 2 & 2 & 5\\
+\bottomrule
+\end{tabular*}
+\caption{Errors on 1,800 training and 300 validation questions
+before and after 400 GRPO steps. Seed refers to GRPO
+(--- if unrecorded). All adapters use rank-7 attention.}
+\label{tab:warm}
+\end{table}
+
+Four epochs of SFT fit the training set perfectly but left
+three validation errors both before and after GRPO. The
+\texttt{split3x} trace writes $57\times7=399$ before
+$57\times70=3990$. This extra step gave the strongest
+SFT-only result in this comparison, yet GRPO reduced
+training errors from nine to two while validation errors
+rose from two to five. This variant also delayed the length
+penalty until token 112 to accommodate the longer traces.
+
+Trace V4 kept perfect easy and medium scores. Hard accuracy
+rose from 98/100 after SFT to 99/100 at step 50, the best
+of eight checkpoints evaluated every 25 steps. By step 200
+it fell to 97/100 even as mean reward rose from 1.002 to
+1.087 over the respective 25-step windows.
+
+\subsection{Why Did GRPO Stall?}
 In the first 25 updates, mean reward was 0.985 after SFT and
-0.878 without it (Figure~\ref{fig:split3}). The fraction of groups
-with identical rewards was 95\% versus 62\%. The reward gap
-narrowed as the GRPO-only model improved, without a shift
-toward short, answer-only completions.
+0.878 for MLP+QV (Figure~\ref{fig:split3}). The fraction of
+groups with identical rewards was 95\% versus 62\%. By steps
+76--100, mean token entropy for MLP+QV had fallen from
+0.0532 to 0.0029. It averaged 0.0024 in the final 25 steps.
+The supervised model began at 0.0018. Over the last 100 steps,
+both runs averaged about 32 tokens per completion and more
+than 97\% of groups had identical rewards.
 
-Trace V4 scored 298/300 after SFT alone. Easy and medium
-scores stayed at 100/100 each. Hard accuracy rose from 98/100
-to 99/100 at GRPO step 50, the best of eight checkpoints evaluated
-every 25 steps. We submitted that checkpoint (299/300).
-By step 200, hard accuracy fell to 97/100 even as mean reward
-rose from 1.002 to 1.087 over the respective 25-step windows.
+After SFT, only 177 of 6,400 groups had unequal rewards,
+spread over 145 steps. For MLP+QV, 398 such groups spanned
+203 steps. The remaining 255 and 197 steps, respectively,
+had zero gradient norm. In both runs this happened exactly
+when all 16 groups had zero within-group reward variance.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/confidence.pdf}
+\caption{Top: groups of eight with correct (circles) and wrong
+(crosses) answers, assuming equal format and length rewards.
+Bottom: gradient magnitude on the wrong digit's logit for one
+token, with unit negative advantage for GRPO. The shaded
+region marks high-confidence errors in A-400.}
+\label{fig:confidence}
+\end{figure}
+
+\paragraph{Confident mistakes.}
+Suppose the model samples a wrong digit with probability $p$
+and logit $z$. Then $\partial\log p/\partial z=1-p$.
+With the sampling policy held
+fixed and probability ratio one, the magnitude of the policy
+gradient on that logit is $|A_i|(1-p)$ before loss averaging.
+Even if the group provides a negative advantage, this factor
+shrinks as $p$ approaches one. By contrast, supervised
+cross-entropy with a different target digit has derivative $p$
+on the same wrong logit (Figure~\ref{fig:confidence}).
+
+We replayed each of A-400's 12 incorrect training and
+validation traces up to the first wrong digit. In nine cases
+the model assigned that digit probability at least 0.85.
+In the other three, the wrong digit was less than twice as
+likely as the correct one.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}crrr@{}}
+\toprule
+$T$ & Pass rate & Mixed & Mixed $a\times b-c$\\
+\midrule
+1.0 & 99.2\% & 46 & 41\\
+1.3 & 98.7\% & 132 & 104\\
+1.6 & 96.3\% & 437 & 194\\
+\bottomrule
+\end{tabular*}
+\caption{A-400 on 1,800 training questions, 16 samples each.
+Pass rate is the fraction of correct completions. Mixed
+questions yielded both correct and incorrect answers.}
+\label{tab:temperature}
+\end{table}
+
+\paragraph{Can hotter sampling help?}
+Raising $T$ from 1.0 to 1.6 increased mixed questions from
+46 to 437 (Table~\ref{tab:temperature}). Continuing checkpoints
+300 and 400 for 150 steps at $T=1.6$, $G=16$ gave 11--14
+errors on training and validation combined, versus 12 for
+A-400. This pooled count cannot establish a held-out gain.
+
+Recent work studies learning from incorrect answers
+\cite{zhu2025negative}, including confidence weighting
+\cite{feng2025lens} and entropy-based advantage shaping
+\cite{le2025zvp}. We tested a penalty on groups with no
+correct answer by subtracting $0.2$ times each completion's
+geometric mean token probability from its advantage. With
+and without this penalty, we decayed the learning rate
+linearly over the last 100 steps. The final validation error
+counts were identical in each pair: four at seed 42 and
+three at seed 7.
 
 \begin{figure}[t]
 \centering
@@ -57,11 +157,10 @@ more errors.}
 \end{figure}
 
 \subsection{Which Intermediate Steps Helped?}
-The one-line-per-operation target solved all 50 hard questions
-with parentheses. It missed 17 of the other 50 hard questions
-(Figure~\ref{fig:errors}). Doubling training from 300 to 600 steps
-left accuracy at 94.0\%. We therefore changed what we asked the
-model to write.
+In the controlled trace study, one line per operation solved
+all 50 hard questions with parentheses but missed 17 of the
+other 50 (Figure~\ref{fig:errors}). Doubling training from 300
+to 600 steps left accuracy at 94.0\%.
 
 We kept the same rank-14 Q/V adapter configuration and training
 schedule but split each two-digit multiplier into its tens and

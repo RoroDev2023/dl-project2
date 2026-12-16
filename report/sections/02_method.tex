@@ -1,13 +1,12 @@
 \section{Method}
 We froze the base weights and trained low-rank adapters
-(LoRA)~\cite{hu2022lora}. For a weight matrix with input and output
+(LoRA)~\cite{hu2022lora} with PEFT~\cite{peft}. For a weight matrix with input and output
 dimensions $d_{\rm in}$ and $d_{\rm out}$, a rank-$r$ adapter adds
 $r(d_{\rm in}+d_{\rm out})$ trainable parameters.
-The same budget can therefore buy a larger rank in a few projections
-or a smaller rank in more places. In Qwen's 24 layers, rank 14 on
-query and value (Q/V) costs exactly as much as rank 7 on query, key,
-value and output. We used this equality to test how to allocate the
-budget without changing the number of trainable parameters.
+Across Qwen's 24 layers, rank 14 on query and value (Q/V)
+costs exactly as much as rank 7 on query, key, value and
+output. This let us compare higher rank against broader
+coverage at a fixed parameter count.
 
 GRPO~\cite{shao2024deepseekmath} samples $G$ completions for a prompt
 and compares their rewards within the group. With reward $R_i$, group
@@ -23,12 +22,13 @@ no correct samples can still provide a formatting signal if some
 answers parse and others do not.
 
 \subsection{What Can the Frozen Model Sample?}
-We first replicated the starter training settings with the
-TRL trainer~\cite{trlgrpo}: rank 8 on Q/V (540,672 parameters),
+We used TRL 0.18.1~\cite{trlgrpo} for the starter replication,
+the controlled trace study and Trace V4. The starter run used
+rank 8 on Q/V (540,672 parameters),
 150 steps, $G=4$, temperature 0.9, learning rate $2\times10^{-5}$,
 a 64-token training cap, and KL coefficient 0.02. The frozen and
-starter evaluations used the same prompt, which made showing work
-optional. Mean completion length was just 6.9 tokens before training
+starter evaluations used the same instruction: ``Show brief
+working if helpful.'' Mean length was just 6.9 tokens before training
 and 6.7 afterward. The starter run took 5.2 minutes on an NVIDIA L4.
 
 \begin{figure}[t]
@@ -42,23 +42,43 @@ two sampling regimes rather than an isolated effect of SFT.}
 \label{fig:sampling}
 \end{figure}
 
-To see what the reward could reinforce, we sampled eight completions
-for each training question with the frozen model. On 544 of 600
-hard questions, all eight missed (Figure~\ref{fig:sampling}).
-Only two easy questions had that outcome. Restricting training to
-questions with both correct and incorrect samples gave a rank-14
-Q/V run 48.7\% validation accuracy, up from 47.7\% without filtering.
-Both versions solved just three hard questions. Filtering found
-questions the model could sometimes solve, but it excluded most
-of the very questions we wanted it to learn.
+All eight frozen samples missed on 544 of 600 hard training
+questions but only two easy ones (Figure~\ref{fig:sampling}).
+Restricting rank-14 Q/V training to questions with both correct
+and incorrect samples raised validation accuracy from 47.7\%
+to 48.7\%. The filter excluded most hard questions, and both
+runs solved just three on validation.
 
-\subsection{Three Models Evaluated on Kaggle}
+\subsection{What Can the Prompt Teach?}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/prompts.pdf}
+\caption{Eight prompts with frozen weights and repetition
+penalty 1.0. Labels at right give overall accuracy. The
+\texttt{lite} prompt solved 249 of 300 questions but none
+of the 50 products followed by subtraction.}
+\label{fig:prompts}
+\end{figure}
+In a second pipeline, the instruction ``Show brief work, then
+give the answer'' yielded 207/300 (69.0\%) without training.
+The original starter prompt yielded 138/300 (46.0\%). The
+repetition penalty also changed, so we cannot attribute the
+gap to the instruction alone. With the second
+prompt, a modified rank-8 Q/V baseline trained for 300 GRPO
+steps with KL coefficient 0.04 solved 283/300 (94.3\%).
+
+Of eight prompts in the second pipeline (Figure~\ref{fig:prompts}),
+\texttt{split3} solved 287/300 with frozen weights, four more
+than the modified GRPO baseline. Expanding from three to six
+examples (\texttt{split}) gave 274/300. Adding a multiplication
+line (\texttt{split3x}) gave 281/300; splitting the subtraction
+into tens and ones (\texttt{split3s}) gave 268/300.
+
+\subsection{Three Main Kaggle Submissions}
 \paragraph{SFT+GRPO-400.}
-Our best submission used the \texttt{split3} prompt. Three fixed
-training examples illustrated subtraction, order of operations, and
-two-digit multiplication. For the last example, the prompt showed
-how to write $76\times92$ as $76\times90+76\times2$. The model
-generated the intermediate steps itself at inference.
+The \texttt{split3} prompt illustrated three tasks with
+fixed training examples: subtraction, order of operations, and two-digit
+multiplication using $76\times92=76\times90+76\times2$.
 
 For supervised fine-tuning (SFT), we wrote a script to decompose
 the 1,800 training expressions in the same style. We checked the
@@ -68,8 +88,11 @@ projections ($\alpha=14$, 946,176 parameters) for two epochs with
 batch size 16, learning rate $10^{-4}$ and loss only on the completion.
 
 We continued training the same adapter with GRPO on all 1,800
-questions. Each update sampled eight completions per prompt for
-16 prompt draws at temperature 1.0. The reward assigned 1 for a
+questions. The \texttt{split3} runs used TRL 1.19.0 and the
+token-level loss normalization of DAPO~\cite{yu2025dapo}.
+Each update sampled eight completions per prompt for
+16 prompt draws at temperature 1.0. We accumulated four
+microbatches of 32 completions. The reward assigned 1 for a
 correct answer, 0.1 for a parseable wrong answer and 0 otherwise.
 A length penalty grew linearly from zero at 96 tokens to 0.2 at
 128. We deducted another 0.2 for reaching the cap without an
@@ -85,6 +108,16 @@ gate, up and down projections in the feed-forward layers and to
 attention queries and values ($\alpha=4$, 964,608 parameters).
 The full 400-step run took 33.4 minutes on an A100 80\,GB.
 We submitted checkpoint 350.
+
+% Queue the full-width comparisons before the results page.
+\input{sections/submission_comparison}
+
+\paragraph{Matched comparison.}
+To isolate the effect of SFT, we trained A-400 directly
+with GRPO, keeping the rank-7 attention adapter design,
+\texttt{split3} prompt, seed 42 and 400-step schedule of
+SFT+GRPO-400. A-400 scored 298/300 on validation,
+178/180 on the public split and 418/420 on the private split.
 
 \paragraph{Trace V4-50.}
 We compared four SFT recipes by six-fold
@@ -104,9 +137,6 @@ We used seed 42, temperature 1.0, learning rate
 $5\times10^{-5}$ and no KL penalty. A parseable answer earned 0.1
 plus 1 if correct. On an A100 40\,GB, SFT took 90 seconds and
 the full 200-step GRPO run took 1,751 seconds.
-
-% Queue the full-width comparisons for the next two-column page.
-\input{sections/submission_comparison}
 
 \subsection{Controlled Trace Experiments}
 Here the prompt requested one line per operation without examples.
