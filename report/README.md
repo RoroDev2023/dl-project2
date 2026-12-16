@@ -2,9 +2,9 @@
 
 ## Report and best submission
 
-**Upload [jpr_report_v2.pdf](jpr_report_v2.pdf)** for the expanded team report.
-[jpr_report_v1.pdf](jpr_report_v1.pdf) is the original five-page PDF from
-commit `9683b0f`, preserved byte for byte. The build only targets v2.
+**Upload [jpr_report_v3.pdf](jpr_report_v3.pdf)** for the combined team report.
+The original [v1](jpr_report_v1.pdf) (`9683b0f`) and [v2](jpr_report_v2.pdf)
+(`bd4e8cc`) are archived PDFs. The build only targets v3.
 
 [main.tex](main.tex) contains the title, authors and abstract. Edit the body
 in [sections/](sections/) and citations in [references.bib](references.bib).
@@ -28,11 +28,11 @@ For the SFT-only evaluation use `final_adapters/sft_split3_2ep` and a separate o
 ## Building the PDF
 
 Run `make` here or `make -C report` at the repository root. This builds
-`jpr_report_v2.pdf`. Requires GNU Make 4.3+, latexmk, pdfLaTeX, BibTeX, Python 3 and Matplotlib.
+`jpr_report_v3.pdf`. Requires GNU Make 4.3+, latexmk, pdfLaTeX, BibTeX, Python 3 and Matplotlib.
 Use `make PYTHON=/path/to/python` to choose a Python environment.
 
 - `make figures` updates all plots from the archived CSVs and JSONL logs.
-- `make watch` recompiles LaTeX edits; open `jpr_report_v2.pdf` in a PDF viewer.
+- `make watch` recompiles LaTeX edits; open `jpr_report_v3.pdf` in a PDF viewer.
 - `make clean` removes temporary TeX files and keeps the PDF.
 - `make rebuild` regenerates the figures and PDF from scratch.
 
@@ -41,6 +41,23 @@ Use `make PYTHON=/path/to/python` to choose a Python environment.
 All figure inputs are in [data/](data/) and [the two GRPO logs](../rahims_report/data/).
 The `results/` paths below refer to the original trace-study experiment archive,
 which is not needed to build.
+
+### Added in v3
+
+- [Rahim's revision](../rahims_report/philip_version_plus_additions/) supplies the
+  worked first-error table and the frozen `fewshot` failure (`validation_0000`).
+  Prompt descriptions follow [prompts.py](../prompts.py).
+- [The SFT sweep](../scripts/cl_job7_sft_sweep.sbatch) repeats each `a*b-c`
+  trace three times in `v4h3`. The validation error IDs in
+  [the experiment summary](../rahims_report/main.tex) change from
+  `0095, 0108, 0170` to `0095, 0106, 0108` compared with four epochs of `v4`.
+- [Gap histogram](data/gap_histogram.csv) counts `a*b-c` rows in the supplied
+  training and validation splits by the gap `abs(((answer + c) % 100) - c)`,
+  using the provided labels for analysis. Each row includes its upper bound:
+  0–5, 6–10, …, 96–100. The three pooled bands match [gaps.csv](data/gaps.csv).
+- The seed-7 decay checkpoint sequence is in
+  [the checkpoint plot data](../rahims_report/figures/make_figures.py).
+  Step 325 corresponds to Kaggle submission `59842295`.
 
 ### Added in v2
 

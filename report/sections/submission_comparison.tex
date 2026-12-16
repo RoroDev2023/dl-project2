@@ -18,18 +18,16 @@ Trace V4: SFT only & 549,888 & 100 & 100 & 98 & 298/300 & --- & ---\\
 Trace V4-50 & 549,888 & 100 & 100 & 99 & 299/300 & \textbf{178/180} & 414/420\\
 \bottomrule
 \end{tabular*}
-\caption{Trainable parameters and exact matches. Each validation difficulty has 100 questions.
-The SFT-only rows evaluate the same adapters before GRPO. The best private result came from
-the model with the lowest validation score among the three submissions.}
+\caption{Trainable parameters and exact matches, with 100 validation questions per difficulty.
+The SFT-only rows score the same adapters before GRPO. SFT+GRPO-400 trailed the other two submissions by one validation answer but led privately.}
 \label{tab:kaggle}
 \end{table*}
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/split3.pdf}
-\caption{Training on all 1,800 questions with the same three examples in the prompt.
-Each point averages 25 steps. The second panel shows the fraction of groups
-with identical rewards; entropy uses a logarithmic scale. The MLP+QV run
-continued for 50 steps beyond the submitted checkpoint.}
+\caption{GRPO on all 1,800 questions with \texttt{split3}. Points average 25 steps.
+Panel two shows the fraction of groups with identical rewards. Entropy uses a log scale.
+MLP+QV continued 50 steps beyond the submitted checkpoint.}
 \label{fig:split3}
 \end{figure*}

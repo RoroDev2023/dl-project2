@@ -6,13 +6,20 @@ three. Could intermediate steps make harder expressions
 manageable? Once the model learned those steps, would its
 answers still vary enough for GRPO to learn from them?
 
-Consider $59\times72-55$. One line per operation still leaves
-the model to multiply two two-digit numbers in one step.
-Writing partial products gives it a scratchpad for smaller
-calculations~\cite{nye2021scratchpads}. We tested worked examples
-in the prompt, supervised training on intermediate steps and
-the two together. The reward itself checks the final answer
-without identifying which step went wrong.
+Consider $59\times72-55$. Writing one line per operation
+leaves the hardest step, $59\times72$, intact. Writing
+$59\times70$ and $59\times2$ separately gives the model a
+scratchpad for smaller calculations~\cite{nye2021scratchpads}.
+We taught this format through worked examples in the prompt,
+supervised fine-tuning (SFT), and a combination of the two.
+
+DeepSeek-R1 also uses supervised training before reinforcement
+learning~\cite{deepseek2025r1}. A strong start poses a problem
+for GRPO: equally rewarded samples give no preference signal.
+DAPO~\cite{yu2025dapo} resamples to find varied outcomes.
+Other methods recover signal from all-wrong or uniform
+groups~\cite{feng2025lens,le2025zvp}. We measured how often
+GRPO ran out of signal and where the model still failed.
 
 \section{Evaluation Protocol}
 We used the course splits: 1,800 training, 300 validation and

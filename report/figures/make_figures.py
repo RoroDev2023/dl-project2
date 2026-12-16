@@ -54,7 +54,7 @@ fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center", ncol=2, fra
 save("split3")
 
 rows = data("prompts.csv")
-fig, ax = plt.subplots(figsize=(3.35, 2.42), layout="constrained")
+fig, ax = plt.subplots(figsize=(3.35, 2.52), layout="constrained")
 for offset, key, label, color, marker in [
     (0, "overall_pct", "All 300", blue, "o"), (1, "product_minus_pct", r"50 $a\times b-c$", rust, "s")
 ]:
@@ -63,12 +63,13 @@ for offset, key, label, color, marker in [
     if offset == 0:
         for i, v in enumerate(vals):
             ax.text(104, i, f"{v:.1f}%", va="center", fontsize=7, color=blue)
-ax.set(yticks=range(len(rows)), yticklabels=[r["prompt"] for r in rows],
-       xlim=(-3, 124), ylim=(7.5, -0.5), xticks=range(0, 101, 20), xlabel="Frozen validation accuracy (%)")
-ax.legend(loc="lower left", bbox_to_anchor=(-0.09, 1), ncol=2, frameon=False, handletextpad=0.2)
+ax.set(yticks=range(len(rows)), yticklabels=[f"{r['prompt']}: {r['description']}" for r in rows],
+       xlim=(-4, 130), ylim=(len(rows)-0.5, -0.5), xticks=range(0, 101, 25),
+       xlabel="Validation accuracy (%)")
+ax.legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2, frameon=False, handletextpad=0.2)
 ax.spines[["top", "right", "left"]].set_visible(False)
 ax.spines["bottom"].set_bounds(0, 100)
-ax.tick_params(axis="y", length=0)
+ax.tick_params(axis="y", length=0, labelsize=7)
 ax.grid(axis="x", alpha=0.25)
 save("prompts")
 
@@ -93,7 +94,16 @@ grad.set(xlim=(0.5, 1), ylim=(0, 1), xlabel=r"Probability $p$ of the wrong digit
 grad.spines[["top", "right"]].set_visible(False)
 save("confidence")
 
-fig, ax = plt.subplots(figsize=(3.35, 1.45), layout="constrained")
+fig, (hist, ax) = plt.subplots(2, 1, figsize=(3.35, 2.95), layout="constrained")
+bins = data("gap_histogram.csv")
+centers = [int(r["through"]) - 2.5 for r in bins]
+train = [int(r["train"]) for r in bins]
+validation = [int(r["validation"]) for r in bins]
+hist.bar(centers, train, width=4.4, color=blue, label="Train")
+hist.bar(centers, validation, bottom=train, width=4.4, color="#a6cddc", label="Validation")
+hist.set(xlim=(0, 100), xticks=range(0, 101, 20), xlabel="Gap", ylabel="Questions")
+hist.legend(loc="upper right", frameon=False, fontsize=7)
+hist.spines[["top", "right"]].set_visible(False)
 rows = data("gaps.csv")
 rates = [int(r["errors"]) / int(r["questions"]) for r in rows]
 ax.barh(range(3), rates, color=rust, height=0.56)

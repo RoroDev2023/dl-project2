@@ -1,5 +1,5 @@
 PYTHON ?= python3
-JOB = jpr_report_v2
+JOB = jpr_report_v3
 LATEXMK = latexmk -pdf -jobname=$(JOB) -interaction=nonstopmode -halt-on-error -file-line-error
 PLOTS = figures/reward.pdf figures/sampling.pdf figures/errors.pdf figures/split3.pdf \
 	figures/confidence.pdf figures/prompts.pdf figures/leaderboard.pdf figures/gaps.pdf

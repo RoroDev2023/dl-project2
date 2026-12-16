@@ -19,35 +19,35 @@ It found both partial products correctly but wrote
 1214, preserved that addition error.
 
 \subsection{Where Did the First Error Occur?}
-We examined all 12 incorrect A-400 traces across training
-and validation. Table~\ref{tab:first} counts the first wrong
-operation in each. Nine failed at the final subtraction, all
-by exactly 100. For instance, the model wrote
-\texttt{2236 - 32 = 2104}. The other two errors on this
-template were in the tens product, including
-\texttt{57 * 70 = 4090}. In the separate trace study the
-model made the same error one line earlier, at $57\times7$.
+Table~\ref{tab:first} locates the first mistake in each trace.
+In nine of its 12 failures, A-400 missed the final subtraction
+by 100, as in \mbox{\texttt{2236 - 32 = 2104}}. Two errors arose
+in the tens product, including \mbox{\texttt{57 * 70 = 4090}}.
+The trace study showed the same slip one step earlier at
+$57\times7$.
 
 \begin{table}[t]
 \centering\small
 \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
-First error & A-400 & SFT & SFT-X\\
+Example of each step & A-400 & SFT & SFT-X\\
 \midrule
-Tens product & 2 & 4 & 0\\
-Ones product & 0 & 0 & 0\\
-Add partial products & 0 & 0 & 1\\
-Final subtraction & 9 & 7 & 1\\
+$57\times79=57\times70+57\times9$ & 0 & 0 & 0\\
+$57\times7=399$ (SFT-X only) & --- & --- & 0\\
+$57\times70=3990$ & 2 & 4 & 0\\
+$57\times9=513$ & 0 & 0 & 0\\
+$3990+513=4503$ & 0 & 0 & 1\\
+$4503-22=4481$ & 9 & 7 & 1\\
 Other expression type & 1 & 1 & 0\\
 \midrule
 Total & 12 & 12 & 2\\
 Questions examined & 2,100 & 2,100 & 300\\
 \bottomrule
 \end{tabular*}
-\caption{First incorrect operation. A-400 and two-epoch
-\texttt{split3} SFT cover training and validation. SFT-X is
-two-epoch \texttt{split3x} SFT on validation only, so its counts
-describe error types rather than a comparable error rate.}
+\caption{First errors by step, illustrated with a correct trace.
+A-400 and two-epoch \texttt{split3} SFT cover training and
+validation; two-epoch \texttt{split3x} SFT (SFT-X) covers
+validation only.}
 \label{tab:first}
 \end{table}
 
@@ -61,19 +61,19 @@ digit anyway.
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/gaps.pdf}
-\caption{A-400 errors on the 350 training and validation
-questions of the form $a\times b-c$, grouped by distance
-from the borrowing boundary. Counts include errors made
-before subtraction.}
+\caption{Distance from the borrowing boundary for the
+350 training and validation questions of the form $a\times b-c$.
+The lower panel counts all A-400 errors on this template,
+including mistakes before subtraction.}
 \label{fig:gaps}
 \end{figure}
 
-Only 36 of 350 questions had a gap of five or less, yet they
-accounted for eight of the 11 errors on this template
-(Figure~\ref{fig:gaps}). The error rate fell from 22.2\% in
-that band to 3.1\% at gaps of 6--20, and to zero beyond 20.
-This is a descriptive pattern on mostly training data. It
-does not establish that every error was a missed borrow.
+Only 31 training and five validation questions had a gap of
+five or less, yet they accounted for eight of the 11 errors
+on this template (Figure~\ref{fig:gaps}). Error rates fell from
+22.2\% to 3.1\% at gaps of 6--20 and to zero beyond 20.
+These pooled rates mainly describe training data. The gap
+is a diagnostic, not an input to the model.
 
 We tried writing the subtraction in two steps, first subtracting
 tens and then ones. That model solved 295/300 validation
@@ -84,10 +84,11 @@ the rewards are standardized. In one trace the model dropped
 a carry, writing \texttt{2880 + 192 = 2072}.
 
 \section{Discussion and Limitations}
-SFT+GRPO-400 solved three more private questions than MLP+QV-350.
-The models differed in adapter placement, rank, and checkpoint step
-as well as initialization. We cannot attribute that difference to
-the supervised warm start alone.
+SFT+GRPO-400 solved three more private questions than
+MLP+QV-350. We cannot attribute this difference to SFT
+alone: adapter placement, rank and checkpoint step also
+differed. With those factors matched, SFT+GRPO-400 led
+A-400 by just one private answer and tied it on validation.
 
 \begin{figure}[t]
 \centering
@@ -105,13 +106,12 @@ The two entries at 178 differed by four private answers.
 One additional public match was a poor guide to which
 model would perform best on the private split.
 
-Validation had a similar limitation. The three GRPO seeds
-from the same two-epoch warm start differed by two validation
-answers. In the learning-rate decay run with seed 7, the
-checkpoint at step 325 made only one validation error but
-four public errors. Nearby checkpoints are correlated, and
-comparing many of them on the same questions makes a
-single peak hard to interpret.
+Validation errors varied by two across the three warm-start
+seeds. With learning-rate decay and seed 7, errors fell from
+three at step 300 to one at 325, then rose to four at 350.
+Step 325 missed four public and four private questions.
+Comparing many checkpoints on the same 300 questions can
+favor a peak that does not generalize.
 
 Mean training reward was higher for $G=8$ than for $G=4$
 (0.890 versus 0.870), yet the former made one more validation
@@ -119,22 +119,17 @@ error. Reward measured sampled answers on a near-miss subset;
 validation measured greedy answers on a balanced split. With only
 one miss after SFT, the maximum possible gain was 0.33 points.
 
-The two stages of training address different problems. A
-worked solution can supply a target the model rarely samples.
+A worked solution can teach a target the model rarely samples.
 GRPO can then favor correct solutions among alternatives
-the model already produces. This sequencing also appears
-in DeepSeek-R1~\cite{deepseek2025r1}. In our setting, a useful
-next comparison would refresh the near-miss subset during
-training rather than choosing it once. DAPO's dynamic
-sampling~\cite{yu2025dapo} suggests one way to keep more
-groups with unequal rewards at each step.
+it already produces. As questions become uniformly correct,
+refreshing our fixed near-miss subset could preserve more
+informative groups at the same sampling budget.
 
-All six expression types occurred in training. Our results measure
-how well the model handles new combinations of familiar numbers.
-They do not establish that it can handle longer chains of operations
-or larger operands. A useful next test would hold out an entire
-expression type and measure whether the model can combine skills it
-learned separately.
+All six expression types appeared in training. We tested new
+combinations of familiar numbers, not larger operands or
+longer expressions. Holding out an entire expression type
+would test whether the model can combine skills learned
+separately.
 
 \section{Conclusion}
 Our best model solved 419 of 420 private questions using

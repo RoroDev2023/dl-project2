@@ -42,18 +42,25 @@ Recipe & Seed & Train & Val. & Train & Val.\\
 & 1234 & 7 & 5 & 3 & 2\\
 \midrule
 \texttt{split3}, 4 epochs & --- & 0 & 3 & 4 & 3\\
+\quad + $3\times$ on $a\times b-c$ & --- & 0 & 3 & --- & ---\\
 \texttt{split3x}, 2 epochs & 42 & 9 & 2 & 2 & 5\\
+\midrule
+A-400 (no SFT) & 42 & --- & --- & 10 & 2\\
 \bottomrule
 \end{tabular*}
-\caption{Errors on 1,800 training and 300 validation questions
-before and after 400 GRPO steps. Seed refers to GRPO
-(--- if unrecorded). All adapters use rank-7 attention.}
+\caption{Rank-7 attention adapters: errors on 1,800 training
+and 300 validation questions before and after 400 GRPO
+steps. Seed refers to GRPO. Dashes denote unreported or
+inapplicable entries.}
 \label{tab:warm}
 \end{table}
 
 Four epochs of SFT fit the training set perfectly but left
-three validation errors both before and after GRPO. The
-\texttt{split3x} trace writes $57\times7=399$ before
+three validation errors before and after GRPO. Repeating
+each $a\times b-c$ trace three times during SFT also left
+three errors: it fixed $(62-13)\times7$ but lost $21\times62-88$.
+
+The \texttt{split3x} trace writes $57\times7=399$ before
 $57\times70=3990$. This extra step gave the strongest
 SFT-only result in this comparison, yet GRPO reduced
 training errors from nine to two while validation errors
@@ -67,14 +74,13 @@ it fell to 97/100 even as mean reward rose from 1.002 to
 1.087 over the respective 25-step windows.
 
 \subsection{Why Did GRPO Stall?}
-In the first 25 updates, mean reward was 0.985 after SFT and
-0.878 for MLP+QV (Figure~\ref{fig:split3}). The fraction of
-groups with identical rewards was 95\% versus 62\%. By steps
-76--100, mean token entropy for MLP+QV had fallen from
-0.0532 to 0.0029. It averaged 0.0024 in the final 25 steps.
-The supervised model began at 0.0018. Over the last 100 steps,
-both runs averaged about 32 tokens per completion and more
-than 97\% of groups had identical rewards.
+Mean reward over the first 25 steps was 0.985 after SFT
+and 0.878 for MLP+QV (Figure~\ref{fig:split3}).
+Within-group rewards were identical 95\% versus 62\% of the
+time. MLP+QV's mean token entropy fell from 0.0532 to
+0.0029 by steps 76--100 and 0.0024 in the final 25 steps.
+SFT+GRPO began at 0.0018. Both averaged 32 tokens per
+completion and over 97\% uniform groups in the last 100 steps.
 
 After SFT, only 177 of 6,400 groups had unequal rewards,
 spread over 145 steps. For MLP+QV, 398 such groups spanned
@@ -134,11 +140,10 @@ Raising $T$ from 1.0 to 1.6 increased mixed questions from
 errors on training and validation combined, versus 12 for
 A-400. This pooled count cannot establish a held-out gain.
 
-Recent work studies learning from incorrect answers
-\cite{zhu2025negative}, including confidence weighting
-\cite{feng2025lens} and entropy-based advantage shaping
-\cite{le2025zvp}. We tested a penalty on groups with no
-correct answer by subtracting $0.2$ times each completion's
+Motivated by work on negative reinforcement~\cite{zhu2025negative}
+and confidence weighting~\cite{feng2025lens}, we tested a
+penalty on groups with no correct answer by subtracting
+$0.2$ times each completion's
 geometric mean token probability from its advantage. With
 and without this penalty, we decayed the learning rate
 linearly over the last 100 steps. The final validation error
@@ -148,11 +153,9 @@ three at seed 7.
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/errors.pdf}
-\caption{Validation errors out of 50 for each expression type.
-The first SFT target used one line per operation. The last two
-columns split two-digit products into partial products and differ
-only in how the LoRA budget was allocated. Darker cells indicate
-more errors.}
+\caption{Validation errors out of 50 per expression type.
+The first SFT target used one line per operation. The two
+partial-product models differ only in LoRA placement and rank.}
 \label{fig:errors}
 \end{figure}
 
@@ -194,10 +197,8 @@ $59\times72-55$ & $59\times72-55$ & $57\times79-22$\\
 Gold: 4193 & Gold: 4193 & Gold: 4481\\
 \bottomrule
 \end{tabular*}
-\caption{Greedy validation outputs. Left and center: two rank-14
-SFT models on the same input. Right: the sole remaining error after
-rank-7 SFT and $G=4$ GRPO. Bold marks the first incorrect intermediate
-value. In both failures the later steps are consistent with that mistake.}
+\caption{Greedy validation outputs. Left and center: two rank-14 SFT models on the same input.
+Right: the only error after rank-7 SFT and $G=4$ GRPO. Bold marks the first incorrect value, which both failures carry through to the final answer.}
 \label{fig:traces}
 \end{figure*}
 
@@ -247,9 +248,8 @@ in total: 55 of 150 for $G=4$, compared with 38 of 75 for $G=8$.
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/reward.pdf}
-\caption{Training reward and the fraction of groups with identical
-rewards in the two GRPO runs. Each point summarizes five updates
-(40 completions). Even at high mean reward, many groups gave no
-reward-based policy gradient.}
+\caption{Mean reward and fraction of groups with identical
+rewards at each group size. Each point averages five updates
+(40 completions).}
 \label{fig:reward}
 \end{figure}
