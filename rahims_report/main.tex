@@ -1,0 +1,742 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=0.72in,columnsep=0.24in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[small,labelfont=bf,skip=3pt]{caption}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\setlist{nosep,leftmargin=1.1em}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}
+\newcommand{\trace}[1]{{\footnotesize\ttfamily #1}}
+\newcommand{\jeet}{Surajit Maji}
+
+\title{\vspace{-1.6em}\Large\bfseries Teaching a 0.5B Model Integer Arithmetic with GRPO\\under a One-Million-Parameter Budget}
+\author{Rahim Askarov \quad Philip Vetsas \quad \jeet\\[1pt]
+\normalsize NYU Tandon School of Engineering, Deep Learning (Fall 2026), Project 2\\
+\normalsize Code: \url{https://github.com/RoroDev2023/dl-project2}}
+\date{\vspace{-2.2em}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We adapt Qwen2.5-0.5B-Instruct to integer arithmetic with a LoRA adapter of at most one million
+trainable parameters, trained with Group Relative Policy Optimization (GRPO). A fixed three-example
+prompt that splits two-digit multiplication into tens and ones lifts the \emph{frozen} model from 69.0\%
+to 95.7\% validation accuracy; GRPO then reaches 99.33--99.67\% (298--299/300), versus 94.3\% for the
+supplied GRPO baseline. Our counted Kaggle score is 0.99047 (416/420 private); our best model, a
+supervised warm start on scripted worked solutions followed by GRPO, scored 419/420 but was not
+selected. Most of our effort went into understanding a plateau: the remaining errors are
+\emph{confident} digit errors on which every sampled completion agrees, so GRPO receives no
+gradient. We document controlled variations with multiple seeds, show that validation differences
+of $\pm2$ questions are seed noise, and that the public leaderboard (180 questions) was a poor
+predictor of the private one.
+\end{abstract}
+
+\section{Overview and main findings}
+The task is to answer six templates of integer arithmetic (Table~\ref{tab:data}) with one greedy
+completion ending in \trace{FINAL: <int>}. Our findings, in order of impact:
+\begin{enumerate}[label=\textbf{\arabic*.}]
+\item \textbf{The prompt is the biggest lever.} Three train-set exemplars that write each step on its
+own line and split 2-digit$\times$2-digit products took the frozen model from 69.0\% to 95.7\%.
+\item \textbf{GRPO removes most remaining slips} (95.7\%$\to$99.33\%) within $\sim$400 steps, then
+plateaus: 97\% of groups end with identical rewards, which carry no policy gradient (Fig.~\ref{fig:dyn}).
+\item \textbf{The last errors are confident.} They are carries and borrows across a round hundred
+(e.g.\ \trace{57 * 70 = 4090}); all eight samples make the same mistake, so neither more GRPO steps,
+learning-rate decay nor a penalty on all-wrong groups fixed them (two seeds each).
+\item \textbf{SFT on scripted solutions, then GRPO} matches GRPO alone on validation with
+$\sim$4$\times$ fewer training errors (three seeds), and gave our best private score (419/420).
+\item \textbf{Selection is noisy.} Seed-to-seed spread is $\pm2$ validation questions; the best of 20
+checkpoints on validation (1/300 wrong) scored 4/180 wrong on the public split.
+\end{enumerate}
+Figure~\ref{fig:progress} shows how the validation error fell over the project. Two steps did almost
+all the work: the prompt format (93$\to$13 errors without training) and the first GRPO runs on top of
+it (13$\to$4). Everything after that moved 1--2 questions, which is the size of seed noise.
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/progress.pdf}
+\caption{Validation errors (of 300, log scale) at each milestone. GRPO on the starter prompt stops at
+14 errors; the same algorithm on the \texttt{split3} prompt reaches 1--2. A-400 and SFT+GRPO are
+final checkpoints; the other trained models are the best checkpoint of their run.}
+\label{fig:progress}
+\end{figure}
+
+\paragraph{Related work.} GRPO~\cite{grpo} replaces PPO's value network with a group baseline; DAPO~\cite{dapo}
+adds token-level loss normalization (TRL's default) and dynamic sampling of informative groups. Several
+recent methods recover signal from zero-variance or all-wrong groups: LENS~\cite{lens} reweights
+negative groups by confidence, RL-ZVP~\cite{rlzvp} shapes advantages by entropy, and Zhu et
+al.~\cite{nsr} show that negative samples alone can train reasoning. Writing intermediate steps
+(scratchpads~\cite{scratch}) is what makes small models compute; supervised fine-tuning before RL (a
+``cold start'') is common practice~\cite{r1}. We use LoRA~\cite{lora} via PEFT~\cite{peft} and TRL~\cite{trl}.
+
+\section{Task, rules and setup}
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Difficulty & Templates & Example & Answer\\
+\midrule
+Easy & $a{+}b$, $a{-}b$ & \trace{83 - 56} & 27\\
+Medium & $a{\times}b$, $a{+}b{\times}c$ & \trace{36 + 7 * 8} & 92\\
+Hard & $(a{-}b){\times}c$, $a{\times}b{-}c$ & \trace{23 * 14 - 37} & 285\\
+\bottomrule
+\end{tabular}
+\caption{Question templates (300 train, 50 validation, 100 test questions each). Train/val/test:
+1,800/300/600; Kaggle scores the test set as 180 public and 420 private questions.}
+\label{tab:data}
+\end{table}
+\textbf{Rules.} Base model frozen; LoRA only, $\le$1M trainable parameters; GRPO required (an SFT warm
+start on the train questions is allowed if reported separately); no external data, no generated
+problems, no training on validation or test; at inference one greedy completion, $\le$128 new tokens,
+a fixed prompt not conditioned on id or difficulty, no tools or arithmetic code. A
+\textbf{training-time} script that writes worked solutions for the \emph{train} questions, kept only
+if its final answer matches the train label, was approved by the professor on the course Slack.
+
+\textbf{Evaluation.} Exact match of the last \trace{FINAL:} integer. We always use the same
+inference script for validation and test: Hugging Face greedy decoding in bf16, chat template,
+repetition penalty pinned to 1.0. Qwen's generation config ships 1.1, which a plain greedy
+\texttt{generate()} still applies; TRL's rollouts use 1.0, so pinning it makes evaluation match training.
+
+\textbf{Compute.} All training and evaluation ran on NYU HPC, one NVIDIA A100 (80\,GB) per job;
+PyTorch 2.15, Transformers 5.26, TRL 1.19, PEFT 0.22. A 400-step GRPO run takes 29--34 minutes,
+an SFT run under one minute.
+
+\section{Method}
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize, >={Stealth[length=4pt]},
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=0.95cm, fill=white},
+  opt/.style={box, dashed, fill=blue!4},
+  lp/.style={box, fill=orange!8, minimum height=0.8cm, minimum width=2.15cm}]
+\node[box] (data) {1,800 train\\questions + labels};
+\node[box, right=0.45cm of data] (prompt) {\texttt{split3} prompt\\3 train exemplars};
+\node[opt, above=0.6cm of data.north west, anchor=south west] (script) {scripted worked solutions\\(train only, every line checked)};
+\node[opt, right=0.45cm of script] (sft) {SFT warm start\\2 epochs, \texttt{attn\_r7}};
+\node[lp, right=0.9cm of prompt] (sample) {sample $G{=}8$\\at $T{=}1$};
+\node[lp, right=0.3cm of sample] (reward) {reward: correct /\\format / length};
+\node[lp, right=0.3cm of reward] (adv) {$\hat A_i=(R_i-\bar R)/s_R$\\zero if all equal};
+\node[lp, right=0.3cm of adv] (upd) {update LoRA\\($\beta{=}0$, 400 steps)};
+\begin{scope}[on background layer]
+\node[draw=orange!60!black, rounded corners=3pt, fill=orange!3, inner sep=5pt,
+      fit=(sample)(reward)(adv)(upd), label={[font=\scriptsize\bfseries, anchor=south east]north east:GRPO loop (16 questions per step)}] (loop) {};
+\end{scope}
+\node[box, below=0.8cm of adv] (eval) {one greedy completion, bf16, $\le$128 tokens,\\fixed prompt and parser (\texttt{evaluate.py})};
+\node[box, left=0.45cm of eval] (sel) {select on validation (+ public),\\final checkpoint, two seeds};
+\node[box, right=0.45cm of eval] (out) {Kaggle CSV +\\adapter in repo};
+\draw[->] (data) -- (prompt); \draw[->] (prompt) -- (loop.west |- prompt);
+\draw[->] (data.north -| script) -- (script); \draw[->] (script) -- (sft);
+\draw[->, dashed] (sft.east) -| node[pos=0.75, right, font=\scriptsize]{initial adapter} (sample.north);
+\draw[->] (sample) -- (reward); \draw[->] (reward) -- (adv); \draw[->] (adv) -- (upd);
+\draw[->] (upd.south) |- ++(0,-0.25) -| node[pos=0.25, below, font=\scriptsize]{next step} (sample.south);
+\draw[->] (loop.south -| eval.north) ++(0,0) -- (eval.north);
+\draw[->] (eval) -- (sel); \draw[->] (eval) -- (out);
+\end{tikzpicture}
+\caption{Pipeline. Solid: the GRPO-only recipe (A configuration). Dashed: the optional supervised warm start
+on scripted solutions for the train questions. The same inference script produces validation numbers
+and Kaggle submissions.}
+\label{fig:pipeline}
+\end{figure*}
+\subsection{GRPO and what the trainer does}\label{sec:grpo}
+For each training question $x$ the policy samples $G$ completions $y_1..y_G$ at temperature $T$.
+Each gets a reward $R_i$; the advantage is the group-standardized reward
+\begin{equation}
+\hat A_i = \frac{R_i - \bar R}{s_R + \epsilon},\qquad \bar R=\tfrac1G\textstyle\sum_j R_j .
+\end{equation}
+TRL's \texttt{GRPOTrainer} then maximizes the clipped surrogate
+$\min\!\big(\rho_{i,t}\hat A_i,\ \mathrm{clip}(\rho_{i,t},1{\pm}\varepsilon)\hat A_i\big)$ with
+$\rho_{i,t}=\pi_\theta(y_{i,t}|x,y_{i,<t})/\pi_{\text{old}}(\cdot)$, averaged over \emph{all tokens in
+the batch} (the DAPO token-level normalization, TRL's default~\cite{dapo}). We set the KL coefficient
+$\beta=0$, so no reference model is kept. Two consequences shaped our work:
+(i) if all $G$ rewards are equal, $\hat A_i=0$ and the question contributes nothing;
+(ii) for a sampled token with probability $p$, $\partial\log p/\partial z = 1-p$, so even a nonzero
+advantage barely moves a token the model already emits with $p\approx1$. Confident mistakes are
+therefore invisible to GRPO twice over (Fig.~\ref{fig:why}). A supervised loss on the \emph{correct}
+token behaves the opposite way: its gradient is largest exactly when the model is confidently wrong.
+In our runs the trainer performs one update per sampled batch, so the importance ratio is 1 and the
+PPO clip never activates (clip fraction 0 throughout); GRPO here is REINFORCE with a group baseline
+(Algorithm~\ref{alg:grpo}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, c/.style={circle, inner sep=0pt, minimum size=5pt}]
+\node[anchor=east] at (-0.1,0) {mixed group};
+\node[anchor=east] at (-0.1,-0.42) {all correct};
+\node[anchor=east] at (-0.1,-0.84) {all wrong, same digit};
+\foreach \k/\v in {1/1,2/1,3/1,4/1,5/1,6/0,7/1,8/0} {
+  \ifnum\v=1 \node[c, fill=green!55!black] at (0.4*\k-0.15,0) {};
+  \else \node[c, fill=red!75!black] at (0.4*\k-0.15,0) {}; \fi}
+\foreach \k in {1,...,8} {\node[c, fill=green!55!black] at (0.4*\k-0.15,-0.42) {};}
+\foreach \k in {1,...,8} {\node[c, fill=red!75!black] at (0.4*\k-0.15,-0.84) {};}
+\node[anchor=west] at (3.35,0) {$\hat A\neq0$: learns};
+\node[anchor=west] at (3.35,-0.42) {$\hat A=0$};
+\node[anchor=west] at (3.35,-0.84) {$\hat A=0$: confident error};
+\end{tikzpicture}\\[3pt]
+\includegraphics[width=0.95\columnwidth]{figures/gradient.pdf}
+\caption{Top: the three kinds of groups of $G{=}8$ samples (green correct, red wrong); only mixed
+groups produce a gradient. Bottom: gradient magnitude on the logit as the model grows more confident
+in a wrong digit. GRPO's push on the sampled wrong token vanishes ($1-p$), while a supervised target on
+the correct token pushes hardest ($\approx p$). Nine of A-400's 12 errors sit at $p\in[0.85,1]$.}
+\label{fig:why}
+\end{figure}
+
+\begin{algorithm}[t]
+\caption{One GRPO step as run (A configuration)}\label{alg:grpo}
+\footnotesize
+\begin{algorithmic}[1]
+\Require LoRA adapter $\theta$ (from scratch or SFT), 16 train questions, $G{=}8$, $T{=}1$
+\For{each question $x$ with label $a$}
+  \State sample $y_1..y_G\sim\pi_\theta(\cdot\mid\textsc{split3}(x))$, $\le$128 tokens
+  \State $R_i\gets\textsc{reward}(y_i,a)$ \Comment{1 / 0.1 / 0 + length terms}
+  \State $\hat A_i\gets(R_i-\bar R)/(s_R+\epsilon)$ \Comment{all 0 if all $R_i$ equal}
+  \If{neg.\ penalty and all $y_i$ wrong} $\hat A_i\gets-\lambda\,c_i$ \EndIf
+\EndFor
+\State $\mathcal L\gets-\frac{1}{\sum_i|y_i|}\sum_{i,t}\hat A_i\log\pi_\theta(y_{i,t}\mid x,y_{i,<t})$
+\Comment{ratio $=1$, $\beta=0$}
+\State one AdamW step on $\theta$ (4 micro-batches of 32 completions)
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{LoRA configurations}
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Preset (modules, rank) & Params & Notes\\
+\midrule
+\texttt{qv\_r8}: q,v $r{=}8$ (starter) & 540,672 & cheap; attention only\\
+\texttt{attn\_r7}: q,k,v,o $r{=}7$ & 946,176 & \textbf{A-400}; best on val\\
+\texttt{mlp\_r2}: gate,up,down $r{=}2$ & 829,440 & MLP rank is expensive\\
+\texttt{mlp\_r2\_qv\_r1} & 897,024 & round-1 runs\\
+\texttt{mlp\_r2\_qv\_r2} & 964,608 & \textbf{MLP+QV-350}\\
+\texttt{all\_r1}: all 7 linear $r{=}1$ & 549,888 & spreads rank thinly\\
+\bottomrule
+\end{tabular}
+\caption{LoRA presets (24 layers; $d{=}896$, KV dim 128, MLP 4,864). Each adapted matrix adds
+$r(d_\text{in}{+}d_\text{out})$ parameters; counts verified on the real model by \texttt{selfcheck.py}.}
+\label{tab:lora}
+\end{table}
+Table~\ref{tab:lora} lists the configurations we trained. MLP projections are 5.4$\times$ wider than
+q/o, so one rank on gate/up/down costs 414,720 parameters; at the cap, attention-only adapters can
+use rank 7 on all four projections. Attention adapters (\texttt{attn\_r7}) gave the most stable runs;
+mixing rank-2 MLP with rank-2 q,v reached the same accuracy (299/300 at checkpoint 350). We found no
+configuration that was better beyond seed noise, consistent with the task being limited by
+\emph{which} errors receive signal rather than by adapter capacity.
+
+\subsection{Prompt, reward and the A configuration}
+\textbf{Prompt (\texttt{split3}).} A system message with four rules plus three train exemplars,
+one easy, one medium and one hard, sent as chat turns (Fig.~\ref{fig:prompt}). Only the
+2-digit$\times$2-digit product is split; every other step is a single line. The prompt depends only on
+the expression text. We chose prompts on the \emph{train} set (the frozen model never trained on it)
+and confirmed them on validation (Section~\ref{sec:prompts}).
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{0.95\columnwidth}\scriptsize\ttfamily\raggedright
+\textbf{system:} You solve integer arithmetic exactly.\\
+Rules:\\
+- Parentheses first, then multiplication, then addition and subtraction.\\
+- One short calculation per line. No words.\\
+- Two-digit times two-digit: split the second number into tens and ones, e.g.\
+76 * 92 = 76 * 90 + 76 * 2, then compute each part and add.\\
+- The last line must be: FINAL: \textless integer\textgreater\\[2pt]
+\textbf{user:} Compute: 55 - 38 \quad \textbf{assistant:} 55 - 38 = 17 / FINAL: 17\\
+\textbf{user:} Compute: 13 + 7 * 8 \quad \textbf{assistant:} 7 * 8 = 56 / 13 + 56 = 69 / FINAL: 69\\
+\textbf{user:} Compute: 76 * 92 - 36\\
+\textbf{assistant:} 76 * 92 = 76 * 90 + 76 * 2\\
+76 * 90 = 6840\\
+76 * 2 = 152\\
+6840 + 152 = 6992\\
+6992 - 36 = 6956\\
+FINAL: 6956\\[2pt]
+\textbf{user:} Compute: \{expression\}
+\end{minipage}}
+\caption{The \texttt{split3} prompt in full (``/'' marks a line break). The three exemplars are the train
+questions 0045, 0014 and 0005.}
+\label{fig:prompt}
+\end{figure}
+
+\textbf{Reward (\texttt{shaped}).} The starter scheme (1.0 correct, 0.1 well-formatted but wrong,
+0 otherwise) plus a small length term: $-0.2$ scaled linearly over tokens beyond 96, $-0.2$ if the
+completion is truncated without an answer, $-0.05$ for text after the \trace{FINAL} line.
+Correct answers always score $\ge0.75$.
+
+\textbf{A configuration.} \texttt{split3}, \texttt{attn\_r7}, $G{=}8$, $T{=}1.0$, 16 questions per step
+(128 completions, micro-batch 32, 4 accumulation steps), AdamW, learning rate $5\times10^{-5}$ constant
+after 10 warm-up steps, $\beta{=}0$, 128 completion tokens, 400 steps ($\approx$3.6 epochs) on all
+1,800 train questions, seed 42. Every controlled variation changes one thing relative to this.
+
+\subsection{SFT warm start on scripted solutions}
+A script writes a worked solution in the \texttt{split3} format for every train question, checks every
+line and keeps it only if the final answer equals the train label (all 1,800 kept; for the three
+exemplar questions it reproduces the hand-written traces character for character). We fine-tune the
+same \texttt{attn\_r7} adapter on these traces (completion-only loss, 2 epochs, lr $10^{-4}$ cosine,
+batch 16), report this SFT-only model, then run GRPO in the A configuration from it.
+
+\subsection{Two GRPO modifications}
+\textbf{LR decay.} Warm-up, constant, then linear decay to 0 over the last 100 steps; identical to A
+until step 300. Motivation: with $>$95\% zero-variance groups, Adam still takes learning-rate-sized steps
+driven by very few questions.
+\textbf{Negative-group penalty.} For groups where every completion is wrong, each completion gets an
+extra advantage $-\lambda\cdot c_i$, with $c_i$ its geometric-mean token probability ($\lambda=0.2$);
+a simplified form of LENS~\cite{lens} and RL-ZVP~\cite{rlzvp}, using only the answer reward.
+
+\subsection{Selection protocol}
+Validation errors (300 questions) are the primary metric; training errors only break ties between
+checkpoints of one run. A claimed improvement needs $\le$1 validation error and a second seed $\le$2.
+We report final checkpoints, not the best of many, and used validation $+$ public (480 questions) to
+choose Kaggle submissions.
+
+\section{Results}
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llrccccr@{}}
+\toprule
+Model & LoRA & Params & Val acc. & Easy/Med/Hard & Public & Private & Train time\\
+\midrule
+Frozen base, starter prompt & -- & 0 & 69.0\% & -- & -- & -- & --\\
+Frozen base, \texttt{split3} prompt & -- & 0 & 95.7\% & -- & 166/180 & 390/420 & --\\
+Supplied GRPO baseline$^\S$ & \texttt{qv\_r8} & 540,672 & 94.3\% & -- & -- & -- & --\\
+\texttt{split3} + GRPO, round 1 (300 steps) & \texttt{mlp\_r2\_qv\_r1} & 897,024 & 98.67\% & -- & 176/180 & 414/420 & --\\
+\midrule
+\textbf{A-400} (A configuration) & \texttt{attn\_r7} & 946,176 & 99.33\% & 100/100/98 & \textbf{178/180} & 418/420 & $\approx$33 min\\
+\textbf{MLP+QV-350}$^\ast$ (A config., other LoRA) & \texttt{mlp\_r2\_qv\_r2} & 964,608 & \textbf{99.67\%} & 100/100/99 & 177/180 & \textbf{416/420}$^\dagger$ & 33.4 min\\
+SFT only (scripted traces, 2 epochs) & \texttt{attn\_r7} & 946,176 & 98.33\% & 100/100/95 & -- & -- & 0.8 min\\
+\textbf{SFT$\to$GRPO-400} & \texttt{attn\_r7} & 946,176 & 99.33\% & 100/100/98 & 177/180 & \textbf{419/420} & 0.8 + 28.6 min\\
+\midrule
+Trace V4-50$^\ast$ (teammate: SFT 3 ep.\,$\to$\,GRPO) & \texttt{all\_r1} & 549,888 & 99.67\% & 100/100/99 & 178/180 & 414/420 & --\\
+\bottomrule
+\end{tabular}
+\caption{Main results. Validation: 300 questions, greedy, bf16, A100. $^\S$Starter prompt, $G{=}4$,
+64 completion tokens, $\beta{=}0.04$. $^\ast$Selected on Kaggle;
+$^\dagger$the counted team score is the better selected submission, 0.99047. ``--'': not measured.
+Times are GRPO (and SFT) wall time on one A100; A-400's time was not logged separately (same recipe as MLP+QV).}
+\label{tab:main}
+\end{table*}
+
+\subsection{Prompt format decides what GRPO can reach}\label{sec:prompts}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.97\columnwidth]{figures/prompts.pdf}
+\caption{Frozen-model validation accuracy for eight prompt formats (blue: all questions; orange: the
+$a\times b-c$ template) and the accuracy after GRPO where we trained one (diamonds).}
+\label{fig:prompts}
+\end{figure}
+We tested eight prompt formats on the frozen model (Fig.~\ref{fig:prompts}). Two patterns held. First,
+the 0.5B model copies the \emph{shape} of the exemplars, not their meaning: with \texttt{fewshot}, which
+splits every step, it wrote \trace{69 - 41} as \trace{69 - 40 = 19}, the split pattern with wrong numbers,
+and \texttt{lite} (\trace{84 * 7 = 560 + 28 = 588} inside one line) got 0\% of $a\times b-c$. Second,
+every extra written step is another chance to slip: three exemplars beat six (95.7\% vs.\ 91.3\%), and
+adding a 2d$\times$1d line (\texttt{split3x}, 93.7\%) or splitting the final subtraction
+(\texttt{split3s}, 89.3\%) lost to \texttt{split3}. Splitting a 2-digit$\times$2-digit product into
+two 2-digit$\times$1-digit products works because the model writes digits left to right while carries
+move right to left; 2d$\times$1d products it already gets almost always right. The format also bounds
+what GRPO reaches: on the starter prompt GRPO plateaued at 95.3\% (14 errors), on \texttt{split3} it
+reached 99.33\%, and on \texttt{split3s} 98.33\%.
+
+\subsection{Comparison with the frozen model and the baseline}
+Table~\ref{tab:main} gives the main comparison. The supplied GRPO baseline lifts the starter prompt from
+69.0\% to 94.3\% and then plateaus: with 64 tokens and no worked format the model must do
+2-digit$\times$2-digit products in one step, and GRPO cannot discover a decomposition the model never samples. Writing the
+decomposition into the prompt does most of the work (95.7\% frozen); GRPO then removes the remaining
+\emph{inconsistent} slips, i.e.\ questions the model gets right on some samples. All our trained models
+are at 100\% on easy and medium; every remaining error is a hard question.
+
+\subsection{Training dynamics}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/dynamics.pdf}
+\caption{Training dynamics from the run logs (10-step moving average). From the \texttt{split3} prompt
+alone (grey), reward rises from 0.87 to 0.99 within $\sim$100 steps while the share of zero-variance
+groups rises from 62\% to 97\% and token entropy collapses $\sim$20$\times$ (0.053$\to$0.0024). After the
+SFT warm start (blue) the model starts in that state. The gradient norm is exactly zero on 197/400
+(grey) and 255/400 (blue) steps.}
+\label{fig:dyn}
+\end{figure*}
+Figure~\ref{fig:dyn} shows why GRPO plateaus. From the frozen \texttt{split3} model the correct-answer
+reward rises from 0.87 (first 25 steps) to 0.99 (last 25) and the share of groups with identical
+rewards from 62\% to 97\%: from step 150 on only 3--4\% of groups, about half a question per step, still
+produce a gradient, and on 197 of the 400 steps the gradient is exactly zero. Token entropy falls by
+a factor of $\sim$20 in the first 100 steps: the policy becomes nearly deterministic, which is what makes
+the remaining errors confident. After the SFT warm start the model begins at 0.98 reward and entropy
+0.0018, so GRPO only works on the few questions SFT left unreliable (gradient zero on 255/400 steps).
+\textbf{Can hotter sampling revive the signal?} Sampling A-400 16 times per training question
+(Table~\ref{tab:temp}) shows that at the training temperature only 46 of 1,800 questions still have
+mixed outcomes. At $T{=}1.6$ ten times as many do, so we ran a 150-step ``hot phase'' ($T{=}1.6$,
+$G{=}16$) from A-300 and A-400. Training signal returned, held-out accuracy did not (11--14 combined
+errors vs.\ 12): the new mixed groups come from noise that greedy decoding never produces, not from
+the confident errors.
+\begin{table}[t]
+\centering\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\toprule
+Sampling $T$ & Mean pass rate & Mixed questions & of which $a{\times}b{-}c$\\
+\midrule
+1.0 (training) & 99.2\% & 46 / 1,800 & 41\\
+1.3 & 98.7\% & 132 / 1,800 & 104\\
+1.6 & 96.3\% & 437 / 1,800 & 194\\
+\bottomrule
+\end{tabular}
+\caption{A-400 sampled 16 times per training question. Only questions with mixed outcomes give GRPO a
+gradient.}
+\label{tab:temp}
+\end{table}
+Two further observations: the length terms of the shaped reward averaged $\approx$0 throughout (mean
+completion 28$\to$32 tokens, maximum $\le$94), so in practice it acted as the starter reward; and a
+400-step run costs 4--5\,s per step, about 30 minutes on one A100.
+
+\subsection{Controlled variations}\label{sec:ablate}
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+One change vs.\ A configuration & Val wrong & Train wrong\\
+\midrule
+A configuration (seed 42) & 2 & 10\\
+Seed 7 & 3 & 9\\
+Rollout temperature 0.8 & 2 & 11\\
+Group size $G{=}16$ & 3 & 7\\
+$G{=}16$, 500 steps (public 174/180) & 3 & 6\\
+No pass-rate filtering (round 1) & 4 & --\\
+Continue on hard tail, $G{=}32$, $T{=}1.2$ & 4 & 4\\
+SVD soup of checkpoints & 3--4 & 7--12\\
+\midrule
+LR decay, seeds 42 / 7 & 4 / 3 & 9 / 11\\
+LR decay from A-300 (same seed) & 2 & 10\\
+Neg.-group penalty $\lambda{=}0.2$, seeds 42 / 7 & 4 / 3 & 11 / 10\\
+\midrule
+SFT$\to$GRPO, seeds 42 / 7 / 1234 & 2 / 4 / 2 & 2 / 3 / 3\\
+SFT only, 2 epochs & 5 & 7\\
+SFT only, 4 epochs & 3 & 0\\
+SFT 4 ep.\ $\to$ GRPO (grad.\ norm 0) & 3 & 4\\
+SFT only, \texttt{split3x} traces & 2 & 9\\
+\texttt{split3x} SFT$\to$GRPO & 5 & 2\\
+\bottomrule
+\end{tabular}
+\caption{Controlled variations (validation out of 300, train out of 1,800). Each row changes one
+thing. Rows above the first rule are early runs and report their best checkpoint; rows below it
+report the final checkpoint, with two or three seeds where listed.}
+\label{tab:ablate}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.93\textwidth]{figures/checkpoints.pdf}
+\caption{Errors per checkpoint. SFT$\to$GRPO (blue) reaches A-400's validation level and far fewer
+training errors; GRPO first degrades the SFT model (step 100) before improving it. LR decay and the
+negative-group penalty (grey, green) stay within the $\pm2$ band of A. GRPO after \texttt{split3x} SFT
+(orange) drives training errors to 2 while validation worsens from 2 to 5: overfitting.}
+\label{fig:ckpt}
+\end{figure*}
+Table~\ref{tab:ablate} and Figure~\ref{fig:ckpt} summarize the variations.
+\textbf{Group size and temperature}: $G{=}16$ fits the training set better (7 vs.\ 10 errors) but not
+validation; training to 500 steps lowered the public score to 174/180, so higher training accuracy
+across runs signals overfitting, not quality.
+\textbf{Data}: filtering to questions with a mixed pass rate made no difference in round 1, and
+continuing on the hard tail memorized it (training errors 4, validation 4).
+\textbf{LR decay} changed nothing measurable: the decayed run from A-300 is identical to A-400 because
+almost no step in that range has a gradient.
+\textbf{The negative-group penalty} fired on 35 of 400 steps, always on one group of 16 whose eight
+completions were identical with confidence $c\approx1.0$; by consequence (ii) in Section~\ref{sec:grpo} these
+tokens barely move, and the result matches plain GRPO.
+\textbf{SFT warm start}: across three seeds SFT$\to$GRPO has 2.7 validation and 2.7 training errors
+on average, versus 3.5 and 10 for GRPO-only reruns. SFT alone already reaches 295/300 in under a
+minute; GRPO then fixes 3 more validation questions. If SFT fits the training set perfectly (4 epochs),
+every group is correct and GRPO receives no gradient at all.
+\textbf{Format taught by SFT}: \texttt{split3x} writes \trace{57 * 7 = 399} before
+\trace{57 * 70 = 3990}. As a prompt alone it did not help (94\% frozen), but taught by SFT it removed
+every times-tens error (298/300 after SFT only); GRPO on top then overfit (one seed).
+
+\begin{table*}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Change (A configuration otherwise) & Frozen effect & After GRPO & What we learned\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Format of the hard trace}}\\
+Final subtraction split into tens, then ones (\texttt{split3s}) & $a{\times}b{-}c$ 38\% & val 295/300 & one more line, one more slip\\
+Write \trace{(57 * 7) * 10} explicitly (``shift'') & -- & val 297/300 & the slip moved to another step\\
+Exemplars showing both the borrow and the no-borrow case & $a{\times}b{-}c$ 59.5\%$\to$77--80\%$^\dagger$ & combined 13--20 & frozen gain washes out in training\\
+Written comparison first: \trace{6992 - 36 (92 >= 36) = 6956} & near-boundary errors 21$\to$8 of 31 & combined 17+ & comparisons stay 0--3\% correct\\
+Split by the factor with the smaller ones digit & $a{\times}b{-}c$ 73.8\% (rule kept 52\%) & not trained & model does not follow the rule\\
+Write the result with reversed digits first & $a{\times}b{-}c$ 21--32\% & not trained & reversals 0--3\% correct\\
+9 other inference templates on the trained A-400 & -- & val 297 vs.\ 297 (L40S) & adapter is tied to its prompt\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Reward, data and sampling}}\\
+44 near-borrow train questions weighted 3$\times$ & -- & val 296/300 & memorizes the few cases\\
+Partial credit by closeness to the label & -- & val 295, train 23 wrong & rewards the least-wrong answer\\
+Hot phase: $T{=}1.6$, $G{=}16$, 150 steps from A-300/A-400 & -- & combined 11--14 & signal returns, accuracy does not\\
+\bottomrule
+\end{tabular}
+\caption{Attempts to fix the final borrow through the trace format, the reward, the data or the
+sampling. ``Combined'' = validation $+$ training errors out of 2,100 (A-400: 12). $^\dagger$Frozen
+model on a train subset. None beat A-400 on held-out data.}
+\label{tab:format}
+\end{table*}
+\textbf{Attacking the borrow directly} (Table~\ref{tab:format}). Since most remaining errors were the
+hundreds digit of the final subtraction, we tried to target it. Changes to the format helped the
+frozen model but not the trained one: exemplars that show both the borrow and the no-borrow case raised
+frozen $a\times b-c$ accuracy on train by 17--20 points, yet after GRPO the gain washed out (13--20
+combined errors vs.\ 12). A written comparison before the result cut frozen near-boundary errors from
+21 to 8 of 31, but GRPO with an answer-only reward never learned to compute the comparison itself
+(0--3\% correct after 400 steps): answer-only RL cannot teach a new intermediate skill. Reweighting the
+44 near-borrow questions memorized them. Partial credit by closeness to the label was harmful: inside
+an all-wrong group, normalization turns tiny reward differences into full-size advantages, and the model
+learned to drop the leading carry (\trace{2880 + 192 = 2072}).
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{1.9pt}
+\begin{tabular}{@{}lccl@{}}
+\toprule
+SFT variant & Val & Train & Val errors (ids)\\
+\midrule
+\texttt{split3} traces, 2 epochs & 5 & 7 & 0066, 0095, 0108, 0170, 0279\\
+\texttt{split3} traces, 4 epochs & 3 & 0 & 0095, 0108, 0170\\
+4 ep., $a{\times}b{-}c$ traces $\times$3 & 3 & 0 & 0095, 0106, 0108\\
+\texttt{split3x} traces, 2 epochs & \textbf{2} & 9 & 0106, 0108\\
+\midrule
+2 ep.\ SFT + GRPO, seed 42 & 2 & 2 & 0095, 0108\\
+2 ep.\ SFT + GRPO, seed 7 & 4 & 3 & \\
+2 ep.\ SFT + GRPO, seed 1234 & 2 & 3 & \\
+4 ep.\ SFT + GRPO & 3 & 4 & (gradient norm 0)\\
+\texttt{split3x} SFT + GRPO & 5 & 2 & (overfits)\\
+\bottomrule
+\end{tabular}
+\caption{SFT warm-start study (errors at the final checkpoint; val of 300, train of 1,800). SFT alone
+needs under a minute. Validation questions 0095 and 0108 are missed by nearly every model.}
+\label{tab:sft}
+\end{table}
+\textbf{What the warm start changes.} Table~\ref{tab:sft} separates SFT from GRPO. Two epochs of SFT
+leave 7 training errors, enough mixed groups for GRPO to act on; GRPO then cuts training errors to 2--3
+on all three seeds and validation errors from 5 to 2--4. Four epochs fit the training set exactly,
+after which every GRPO group is correct and the update is zero. Repeating the hardest template's traces
+did not help. Teaching the \texttt{split3x} format by SFT gave the best SFT-only model (2 errors), but
+GRPO on top overfit it. The best order is therefore a short SFT that leaves some errors, then GRPO.
+
+\subsection{How much can 300 questions tell us?}
+At our error rate ($\approx$1\%) the number of validation errors is roughly Poisson with mean
+$\lambda\approx3$, standard deviation $\sqrt\lambda\approx1.7$. The difference between two such models
+has standard deviation $\approx2.4$, so a 95\% claim needs a gap of about 5 questions on 300, or 6 on the
+480 validation $+$ public questions; every model in Table~\ref{tab:main} from A-400 down is within that
+band. Selecting the best of many checkpoints is worse: if 20 checkpoints each had $\lambda=3.3$
+independently, at least one would show $\le$1 error with probability $1-(1-e^{-3.3}\cdot4.3)^{20}\approx0.97$.
+That is what happened (Section~\ref{sec:lb}). We therefore judged changes by final checkpoints, multiple
+seeds and training error as a tie-breaker, and treat the private leaderboard as a noisy draw of 420.
+
+\subsection{Successes and failures}
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}p{0.47\columnwidth}p{0.5\columnwidth}@{}}
+\toprule
+\textbf{Correct} (A-400, \trace{66 * 78 - 26}) & \textbf{Wrong} (A-400, \trace{57 * 79 - 22})\\
+\midrule
+\trace{66 * 78 = 66 * 70 + 66 * 8}\newline \trace{66 * 70 = 4620}\newline \trace{66 * 8 = 528}\newline
+\trace{4620 + 528 = 5148}\newline \trace{5148 - 26 = 5122}\newline \trace{FINAL: 5122} \textcolor{green!50!black}{\checkmark}
+&
+\trace{57 * 79 = 57 * 70 + 57 * 9}\newline \trace{57 * 70 = \textcolor{red}{4090}} (3990)\newline \trace{57 * 9 = 513}\newline
+\trace{4090 + 513 = 4603}\newline \trace{4603 - 22 = 4581}\newline \trace{FINAL: 4581} \textcolor{red}{$\times$} (4481)\\
+\bottomrule
+\end{tabular}
+\caption{Greedy validation outputs of A-400. Every line after the error is correct arithmetic on the
+wrong number. The other A-400 error is the same kind: \trace{78 * 90 = 6820} (7020).}
+\label{tab:examples}
+\end{table}
+Table~\ref{tab:examples} shows typical outputs. A-400's two validation errors are times-tens products
+near a round hundred (\trace{57 * 70 = 4090}, \trace{78 * 90 = 6820}); simpler outputs such as
+\trace{(75 - 23) * 7} $\to$ \trace{75 - 23 = 52 / 52 * 7 = 364} are always correct. Over validation
+and train, 9 of A-400's 12 errors are instead the final subtraction, off by exactly 100
+(\trace{2236 - 32 = 2104}, \trace{3588 - 84 = 3404}): the hundreds digit is written before the borrow is
+resolved. The hundreds digit changes only if the last two digits of $a\times b$ are smaller than $c$, and
+the errors sit where the two are close: A-400 is wrong on 22\% of $a\times b-c$ questions with a gap
+$\le$5, 3\% with a gap of 6--20, and none of 218 with a larger gap (Fig.~\ref{fig:gaps}). The
+times-tens errors have the same shape: \trace{57 * 7 = 399} is 1 below 400 and \trace{78 * 9 = 702} is
+2 above 700. Near-boundary questions are rare (31 of 300 hard-template train questions, 8 of 100 in
+test), which limits both the signal GRPO can get and the possible gain on the private set.
+
+\textbf{The errors are confident.} Rebuilding each wrong trace up to its first wrong digit and reading
+the next-token distribution (\texttt{margin.py}), A-400 puts 85--100\% probability on its wrong digit
+in 9 of its 12 errors; the other 3 are near-ties. Among 339 correct $a\times b-c$ answers, only one
+puts less than 90\% on the correct hundreds digit. This is the regime of Fig.~\ref{fig:why}: all eight
+samples agree on the wrong digit, and GRPO's push on it is near zero.
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/gaps.pdf}
+\caption{Gap between the last two digits of $a\times b$ and $c$ for all 450 $a\times b-c$ questions
+(train, validation, test), with A-400's error rate per band on train and validation. Only 44 questions
+have a gap $\le$5; even a perfect fix could change about 8 test answers.}
+\label{fig:gaps}
+\end{figure} SFT-only errors are the
+same two kinds over a wider band (12 errors: 7 final subtractions, 4 times-tens, 1 two-digit borrow);
+after \texttt{split3x} SFT only carries across a hundred remain (\trace{1260 + 42 = 1202},
+\trace{7566 - 68 = 7508}). Validation question \trace{57 * 79 - 22} is missed by every model we trained except the \texttt{split3x} SFT model.
+
+\subsection{Robustness and the Kaggle leaderboard}\label{sec:lb}
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+A-400, A100 & Val correct & Test answers changed & Longest\\
+\midrule
+bf16, batch 64 (submission) & 298/300 & -- & 84 tok\\
+bf16, batch 1 & 298/300 & 0/600 & 84 tok\\
+fp32, batch 64 & 296/300 & 0/600 & 84 tok\\
+\bottomrule
+\end{tabular}
+\caption{Reproducibility audit. Batch size never changes an answer; fp32 flips two validation near-ties
+(0170, 0211). No output lacked a \texttt{FINAL} line or hit the token limit.}
+\label{tab:audit}
+\end{table}
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Our submission & Val (300) & Public (180) & Private (420)\\
+\midrule
+\texttt{split3} frozen & 287 & 166 & 390\\
+\texttt{split3}+GRPO round 1, ckpt 250 & 296 & 176 & 414\\
+A-400 (\texttt{attn\_r7}) & 298 & \textbf{178} & 418\\
+B-400 ($G{=}16$) & 297 & 176 & 416\\
+D-500 ($G{=}16$, 500 steps) & 297 & 174 & 418\\
+MLP+QV-350$^\ast$ & \textbf{299} & 177 & 416\\
+LR decay s7, ckpt 325 (best of 20) & \textbf{299} & 176 & 416\\
+SFT$\to$GRPO-400 & 298 & 177 & \textbf{419}\\
+\bottomrule
+\end{tabular}
+\caption{All our Kaggle submissions, correct answers per split. $^\ast$Selected.}
+\label{tab:kaggle}
+\end{table}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\columnwidth]{figures/public_private.pdf}
+\caption{Public vs.\ private score of 17 team submissions. Among our strong models the public split
+(180 questions) barely ranks the private one (420): D-500 has the lowest public score of our trained models and ties for second on private.}
+\label{fig:pp}
+\end{figure}
+\textbf{Reproducibility.} On an A100, A-400's 600 test answers are identical with batch size 1 or 64
+and in fp32; fp32 changes 2 of 300 validation answers (near ties). Adapters, submitted CSVs and the exact
+inference command are in the repository.
+\textbf{Leaderboard.} Figure~\ref{fig:pp} plots public against private correct answers. Differences
+among our top models are 1--3 questions on either split, and the two splits disagree on the ranking.
+Our best-of-20 checkpoint on validation (LR decay, seed 7, step 325: 1/300 wrong) scored 176/180
+public, confirming that picking the best of many checkpoints on 300 questions selects noise.
+We selected MLP+QV-350 (4/480 wrong on validation $+$ public) and a teammate's Trace V4-50; we had
+intended A-400 (also 4/480, 418/420 private) as the second, but selected a file with the same
+public score by mistake. SFT$\to$GRPO (5/480) scored best on private (419/420) but our pre-registered
+rule correctly could not tell it apart from the others at this sample size.
+
+\section{Design process and lessons}
+\textbf{1. Baseline and prompt search (frozen model).} The supplied pipeline reached 94.3\%.
+Before any training we fixed decoding (repetition penalty pinned to 1.0) so that validation, test and
+the training rollouts use the same model of the output, then searched prompt formats on the training
+set (Section~\ref{sec:prompts}); \texttt{split3} won.
+\textbf{2. Which questions give signal?} Sampling 8 completions per training question showed that the
+frozen \texttt{split3} model already solves most questions every time. Filtering the training set to
+questions with mixed outcomes made no difference in round 1 (98.67\% either way); a second round on the
+39 questions that were still mixed got \emph{worse} (98.0\%): too few questions, so GRPO fits them.
+\textbf{3. Sweeps.} LoRA placement and group size gave A-400 (99.33\%); inference in fp32, checkpoint
+soups, hard-tail training, lower temperature and a second seed all stayed within $\pm2$, which set the
+resolution of every later comparison.
+\textbf{4. Attacking the borrow with the format.} Splitting the final subtraction into tens and ones
+(\texttt{split3s}) dropped the frozen model to 89\% (38\% on $a\times b-c$): every extra written step
+is another chance to slip. Further single-change format and reward runs (scripts \texttt{dlp2\_*.py},
+Table~\ref{tab:format}) helped the frozen model at best and were not adopted.
+\textbf{5. Changing the training signal.} LR decay and the negative-group penalty were null results
+(Section~\ref{sec:ablate}); the supervised warm start on scripted solutions was the only change that moved training
+error substantially, and the only one that addresses confident errors directly.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+& Line of an $a{\times}b{-}c$ trace & A-400 & SFT & \texttt{3x} SFT\\
+\midrule
+1 & \trace{57 * 79 = 57 * 70 + 57 * 9} & 0 & 0 & 0\\
+(1b) & \trace{57 * 7 = 399} \quad (\texttt{split3x} only) & -- & -- & 0\\
+2 & \trace{57 * 70 = 3990} \quad times tens & \textbf{2} & \textbf{4} & 0\\
+3 & \trace{57 * 9 = 513} \quad times ones & 0 & 0 & 0\\
+4 & \trace{3990 + 513 = 4503} \quad sum & 0 & 0 & 1\\
+5 & \trace{4503 - 22 = 4481} \quad final subtraction & \textbf{9} & \textbf{7} & 1\\
+6 & \trace{FINAL: 4481} & 0 & 0 & 0\\
+\midrule
+& other templates (e.g.\ \trace{62 - 13 = 59}) & 1 & 1 & 0\\
+& total (scope) & 12 (v+t) & 12 (v+t) & 2 (v)\\
+\bottomrule
+\end{tabular}
+\caption{Where traces first go wrong, by line (v = validation, t = train). Errors concentrate in two
+lines, both carries or borrows across a hundred. SFT on \texttt{split3x} traces, which add line 1b,
+removes the times-tens errors.}
+\label{tab:errors}
+\end{table}
+
+\section{Discussion}
+Table~\ref{tab:errors} locates every remaining error by trace line.
+\textbf{What worked:} spending effort on the output format before RL; fixed decoding and a
+shared inference script for validation and test, with decoding that matches the training rollouts;
+one-change-at-a-time experiments with two or more seeds; scripted traces as a supervised warm start.
+\textbf{What did not:} more GRPO, larger groups, hotter sampling, hard-tail training, checkpoint soups
+and both GRPO modifications, because the remaining errors are confident and rare in the training set.
+\textbf{Pros and cons.} GRPO needs no target trace and only amplifies what the model already samples,
+which is safe but cannot fix systematic errors; SFT supplies the missing signal for confident mistakes
+(its gradient is largest exactly when the model is confidently wrong) but overfits a small training
+set quickly. The combination worked best.
+\textbf{Insights.} (i) In this regime GRPO is REINFORCE with a group baseline on about 3\% of
+the data: after $\sim$100 steps only a few groups per step carry a gradient, so more steps, larger groups
+or hotter sampling add signal that is not about the errors that matter. (ii) Group normalization is
+scale-free: any reward difference inside a group becomes a unit-size advantage, which is why partial
+credit in all-wrong groups reinforced wrong answers. (iii) An answer-only reward sharpens skills the model
+already has but cannot teach a new intermediate step (the written comparison stayed at 0--3\%).
+(iv) Confident errors need a target, not a reward: SFT on checked solutions is the cheapest change that
+reached them (under a minute vs.\ $\sim$30 for GRPO). (v) Our held-out metrics resolve about $\pm$2
+questions, so most single comparisons in this report are suggestive, not conclusive.
+
+\textbf{What we would do next.} The professor also approved using the scripted solutions inside the
+GRPO reward, which we did not have time to run. A line-level reward that credits each correct
+\trace{x op y = z} line would make all-wrong groups informative (samples differ in how far they get
+before the first wrong line) and target exactly the lines in Table~\ref{tab:errors}. Other options:
+\texttt{split3x} SFT followed by a shorter, lower-learning-rate GRPO phase to avoid the overfitting we
+saw; DAPO-style dynamic sampling~\cite{dapo} that refills batches with mixed groups; and more seeds per
+configuration so that 1--2 question effects become measurable.
+
+\textbf{Limitations.} With 300 validation questions we cannot resolve differences below about three
+questions; several conclusions rest on one or two seeds; and the warm-start comparison also differs in
+initialization from the selected MLP+QV model.
+\textbf{Compliance.} All answers come from one greedy completion of the adapted model with a fixed
+prompt; scripted arithmetic was used only to write train-set targets at training time, as approved.
+
+\paragraph{Use of AI tools.} Anthropic's Claude assisted with code (training patches, job scripts,
+analysis scripts) and with drafting this report; all numbers come from our own runs and logs.
+
+{\footnotesize
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{qwen} Qwen Team. Qwen2.5 technical report. arXiv:2412.15115, 2024.
+\bibitem{lora} E.~J.~Hu et al. LoRA: Low-rank adaptation of large language models. ICLR, 2022.
+\bibitem{grpo} Z.~Shao et al. DeepSeekMath: Pushing the limits of mathematical reasoning in open language models. arXiv:2402.03300, 2024.
+\bibitem{dapo} Q.~Yu et al. DAPO: An open-source LLM reinforcement learning system at scale. arXiv:2503.14476, 2025.
+\bibitem{trl} L.~von Werra et al. TRL: Transformer reinforcement learning. GitHub, 2020.
+\bibitem{peft} S.~Mangrulkar et al. PEFT: State-of-the-art parameter-efficient fine-tuning methods. GitHub, 2022.
+\bibitem{lens} Y.~Feng, P.~Jain, A.~Hartshorn, Y.~Duan, J.~Kempe. Don't waste mistakes: Leveraging negative RL-groups via confidence reweighting. arXiv:2510.08696, 2025.
+\bibitem{rlzvp} T.-L.~V.~Le et al. No prompt left behind: Exploiting zero-variance prompts in LLM reinforcement learning via entropy-guided advantage shaping. arXiv:2509.21880, 2025.
+\bibitem{nsr} X.~Zhu, M.~Xia, Z.~Wei, W.-L.~Chen, D.~Chen, Y.~Meng. The surprising effectiveness of negative reinforcement in LLM reasoning. NeurIPS, 2025.
+\bibitem{r1} DeepSeek-AI. DeepSeek-R1: Incentivizing reasoning capability in LLMs via reinforcement learning. arXiv:2501.12948, 2025.
+\bibitem{scratch} M.~Nye et al. Show your work: Scratchpads for intermediate computation with language models. arXiv:2112.00114, 2021.
+\bibitem{claude} Anthropic. Claude (AI assistant), used for code and writing assistance, 2026.
+\end{thebibliography}}
+\end{document}
